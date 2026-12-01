@@ -216,7 +216,6 @@ std::list<DelayedBlock> list_delayed_blocks;
 } // namespace particl
 extern bool AddNodeHeader(NodeId node_id, const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 extern void RemoveNodeHeader(const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
-extern void RemoveNonReceivedHeaderFromNodes(node::BlockMap::iterator mi) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
 
 bool CheckInputScripts(const CTransaction& tx, TxValidationState& state,
@@ -6705,7 +6704,9 @@ bool RemoveUnreceivedHeader(ChainstateManager &chainman, const uint256 &hash) EX
         if (chainman.m_best_invalid == entry->second) {
             chainman.m_best_invalid = nullptr;
         }
-        RemoveNonReceivedHeaderFromNodes(entry);
+        if (chainman.m_peerman) {
+            chainman.m_peerman->RemoveNonReceivedHeaderFromNodes(entry->second);
+        }
         delete entry->second;
         chainman.BlockIndex().erase(entry);
     }

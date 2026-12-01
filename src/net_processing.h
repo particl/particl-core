@@ -99,6 +99,7 @@ public:
     virtual bool IncPersistentDiscouraged(NodeId node_id) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
     virtual void MisbehavingByAddr(CNetAddr addr, int misbehavior_cfwd, int howmuch, const std::string& message="") = 0;
     virtual bool IncDuplicateHeaders(NodeId node_id) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
+    virtual void RemoveNonReceivedHeaderFromNodes(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
 };
 
 NodeId GetBlockSource(const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main);

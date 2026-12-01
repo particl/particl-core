@@ -698,6 +698,7 @@ public:
     void MisbehavingByAddr(CNetAddr addr, int misbehavior_cfwd, int howmuch, const std::string& message) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     bool IncDuplicateHeaders(NodeId node_id) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     void CheckUnreceivedHeaders(int64_t now) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    void RemoveNonReceivedHeaderFromNodes(const CBlockIndex* pindex) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 };
 } // namespace
 
@@ -1659,11 +1660,13 @@ void RemoveNodeHeader(const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
     }
 }
 
-void RemoveNonReceivedHeaderFromNodes(node::BlockMap::iterator mi) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+void PeerManagerImpl::RemoveNonReceivedHeaderFromNodes(const CBlockIndex* pindex) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
+    // The caller erases the block index entry, which a queued request would still point to
+    RemoveBlockRequest(pindex->GetBlockHash(), std::nullopt);
     auto it = mapNodeState.begin();
     for (; it != mapNodeState.end(); ++it) {
-        if (it->second.pindexBestKnownBlock == mi->second) {
+        if (it->second.pindexBestKnownBlock == pindex) {
             it->second.pindexBestKnownBlock = nullptr;
         }
     }
