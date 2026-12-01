@@ -2208,6 +2208,8 @@ void PeerManagerImpl::RemoveNodeHeader(const uint256 &hash) EXCLUSIVE_LOCKS_REQU
 
 void PeerManagerImpl::RemoveNonReceivedHeaderFromNodes(node::BlockMap::iterator mi) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
+    // The caller erases the block index entry, which a queued request would still point to
+    RemoveBlockRequest(mi->first, std::nullopt);
     auto it = m_node_states.begin();
     for (; it != m_node_states.end(); ++it) {
         if (it->second.pindexBestKnownBlock == &mi->second) {
