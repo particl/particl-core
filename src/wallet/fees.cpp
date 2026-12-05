@@ -7,7 +7,7 @@
 
 #include <wallet/coincontrol.h>
 #include <wallet/wallet.h>
-#include <anon.h>
+#include <policy/policy.h>
 
 
 namespace wallet {
