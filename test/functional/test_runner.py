@@ -446,6 +446,7 @@ PARTICL_SCRIPTS_EXT = [
     'feature_part_vote_extra.py',
     'wallet_part_unloadspent.py',
     'p2p_part_dos.py',
+    'p2p_part_badblock.py',
     'feature_part_smsgpaidfee_ext.py',
 ]
 
