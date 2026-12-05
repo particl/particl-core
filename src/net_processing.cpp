@@ -698,6 +698,7 @@ public:
     void MisbehavingByAddr(CNetAddr addr, int misbehavior_cfwd, int howmuch, const std::string& message) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     bool IncDuplicateHeaders(NodeId node_id) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     void CheckUnreceivedHeaders(int64_t now) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    void SetNodeHeaderBlockReceived(const uint256 &hash, bool received) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     void RemoveNonReceivedHeaderFromNodes(const CBlockIndex* pindex) override EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 };
 } // namespace
@@ -812,11 +813,19 @@ struct CNodeState {
         : address(addrIn), m_is_inbound(is_inbound) {}
 };
 
+struct LooseHeader
+{
+    int64_t m_time;
+    NodeId m_node_id;
+    //! The block arrived and is held in the delayed queue
+    bool m_block_received{false};
+};
+
 class CNodeDOS
 {
 public:
     //! Headers received from this peer, removed when block is received
-    std::map<uint256, int64_t> m_map_loose_headers;
+    std::map<uint256, LooseHeader> m_map_loose_headers;
 
     //! Set of node ids that triggered the counters
     //std::set<NodeID> m_node_ids;
@@ -1643,11 +1652,11 @@ bool AddNodeHeader(NodeId node_id, const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED
         if (it->second.m_map_loose_headers.size() > MAX_LOOSE_HEADERS) {
             return false;
         }
-        it->second.m_map_loose_headers.insert(std::make_pair(hash, GetTime()));
+        it->second.m_map_loose_headers.emplace(hash, LooseHeader{GetTime(), node_id});
         it->second.m_last_used_time = GetTime();
         return true;
     }
-    map_dos_state[state->address].m_map_loose_headers.insert(std::make_pair(hash, GetTime()));
+    map_dos_state[state->address].m_map_loose_headers.emplace(hash, LooseHeader{GetTime(), node_id});
     map_dos_state[state->address].m_last_used_time = GetTime();
     return true;
 }
@@ -1657,6 +1666,16 @@ void RemoveNodeHeader(const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
     auto it = map_dos_state.begin();
     for (; it != map_dos_state.end(); ++it) {
         it->second.m_map_loose_headers.erase(hash);
+    }
+}
+
+void PeerManagerImpl::SetNodeHeaderBlockReceived(const uint256 &hash, bool received) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+{
+    for (auto &entry : map_dos_state) {
+        auto it = entry.second.m_map_loose_headers.find(hash);
+        if (it != entry.second.m_map_loose_headers.end()) {
+            it->second.m_block_received = received;
+        }
     }
 }
 
@@ -1791,10 +1810,17 @@ void PeerManagerImpl::CheckUnreceivedHeaders(int64_t now) EXCLUSIVE_LOCKS_REQUIR
         auto &dos_counters = it->second;
         auto it_headers = dos_counters.m_map_loose_headers.begin();
         for (; it_headers != dos_counters.m_map_loose_headers.end();) {
-            if (it_headers->second + MAX_LOOSE_HEADER_TIME < now) {
-                if (particl::RemoveUnreceivedHeader(m_chainman, it_headers->first)) {
-                    MisbehavingByAddr(it->first, dos_counters.m_misbehavior, 5, "Block not received.");
-                    dos_counters.m_misbehavior += 5;
+            const LooseHeader &loose_header = it_headers->second;
+            if (loose_header.m_time + MAX_LOOSE_HEADER_TIME < now) {
+                if (particl::RemoveUnreceivedHeader(m_chainman, it_headers->first) &&
+                    !loose_header.m_block_received) {
+                    // Misbehaving adds to this address's persistent score when the peer is still connected
+                    PeerRef peer = GetPeerRef(loose_header.m_node_id);
+                    if (peer) {
+                        Misbehaving(loose_header.m_node_id, 5, "Block not received.");
+                    } else {
+                        dos_counters.m_misbehavior += 5;
+                    }
                 }
                 dos_counters.m_map_loose_headers.erase(it_headers++);
                 continue;
@@ -1806,7 +1832,7 @@ void PeerManagerImpl::CheckUnreceivedHeaders(int64_t now) EXCLUSIVE_LOCKS_REQUIR
             if (now - dos_counters.m_last_used_time > MIN_DOS_STATE_TTL) {
                 // Decay faster after some time passes
                 dos_counters.m_duplicate_count -= 20;
-                if (dos_counters.m_duplicate_count > 0) {
+                if (dos_counters.m_duplicate_count < 0) {
                     dos_counters.m_duplicate_count = 0;
                 }
             } else {
