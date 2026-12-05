@@ -2256,6 +2256,20 @@ bool PeerManagerImpl::IncPersistentDiscouraged(NodeId node_id)
 
 void PeerManagerImpl::CheckUnreceivedHeaders(int64_t now) EXCLUSIVE_LOCKS_REQUIRED(cs_main, !m_peer_mutex)
 {
+    // Removed together: finding the descendants of a header walks the whole block index
+    std::set<uint256> expired;
+    for (const auto &entry : particl::map_dos_state) {
+        for (const auto &header : entry.second.m_map_loose_headers) {
+            if (header.second.m_time + particl::MAX_LOOSE_HEADER_TIME < now) {
+                expired.insert(header.first);
+            }
+        }
+    }
+    std::map<uint256, bool> not_received;
+    if (!expired.empty()) {
+        not_received = particl::RemoveUnreceivedHeaders(m_chainman, expired);
+    }
+
     auto it = particl::map_dos_state.begin();
     for (; it != particl::map_dos_state.end();) {
         auto &dos_counters = it->second;
@@ -2263,7 +2277,8 @@ void PeerManagerImpl::CheckUnreceivedHeaders(int64_t now) EXCLUSIVE_LOCKS_REQUIR
         for (; it_headers != dos_counters.m_map_loose_headers.end();) {
             const particl::LooseHeader &loose_header = it_headers->second;
             if (loose_header.m_time + particl::MAX_LOOSE_HEADER_TIME < now) {
-                if (particl::RemoveUnreceivedHeader(m_chainman, it_headers->first) &&
+                const auto it_result = not_received.find(it_headers->first);
+                if (it_result != not_received.end() && it_result->second &&
                     !loose_header.m_block_received) {
                     // Misbehaving adds to this address's persistent score when the peer is still connected
                     PeerRef peer = GetPeerRef(loose_header.m_node_id);
