@@ -2930,7 +2930,8 @@ static RPCHelpMan smsggetinfo()
                         {RPCResult::Type::ARR, "enabled_wallets", /*optional=*/true, "Names of enabled wallets",
                         {
                             {RPCResult::Type::STR_HEX, "", "wallet_name"},
-                        }}
+                        }},
+                        {RPCResult::Type::NUM, "pending_scan", /*optional=*/true, "Received messages not scanned yet"},
                     },
                 },
                 RPCExamples{
@@ -2952,6 +2953,7 @@ static RPCHelpMan smsggetinfo()
         }
         obj.pushKV("enabled_wallets", wallet_names);
 #endif
+        obj.pushKV("pending_scan", (int)smsgModule.NumPendingScan());
     }
 
     return obj;

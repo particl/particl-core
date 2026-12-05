@@ -449,6 +449,7 @@ PARTICL_SCRIPTS_EXT = [
     'p2p_part_badblock.py',
     'p2p_part_peerheight.py',
     'p2p_part_smsg.py',
+    'feature_part_smsg_scan.py',
     'feature_part_smsgpaidfee_ext.py',
 ]
 
@@ -461,8 +462,12 @@ INSIGHT_SCRIPTS = [
     'feature_ins_balancesindex.py',
 ]
 
+PARTICL_SCRIPTS_TIMING = [
+    'feature_part_smsg_timing.py',
+]
+
 # Place EXTENDED_SCRIPTS first since it has the 3 longest running tests
-ALL_SCRIPTS = EXTENDED_SCRIPTS + BASE_SCRIPTS + PARTICL_SCRIPTS + INSIGHT_SCRIPTS + PARTICL_SCRIPTS_EXT
+ALL_SCRIPTS = EXTENDED_SCRIPTS + BASE_SCRIPTS + PARTICL_SCRIPTS + INSIGHT_SCRIPTS + PARTICL_SCRIPTS_EXT + PARTICL_SCRIPTS_TIMING
 
 NON_SCRIPTS = [
     # These are python files that live in the functional tests directory, but are not test scripts.
@@ -490,6 +495,7 @@ def main():
     parser.add_argument('--bitcoin', action='store_true', help='run Bitcoin specific tests')
     parser.add_argument('--particl', action='store_true', help='run Particl specific tests')
     parser.add_argument('--particlext', action='store_true', help='run Particl extended tests')
+    parser.add_argument('--particltiming', action='store_true', help='run Particl timing measurements, use with --withstdout to see the results')
     parser.add_argument('--insight', action='store_true', help='run Insight specific tests')
     parser.add_argument('--withstdout', action='store_true', help='print stdout when test passed also')
     parser.add_argument('--help', '-h', '-?', action='store_true', help='print help text and exit')
@@ -580,6 +586,8 @@ def main():
             test_list += BASE_SCRIPTS
         if args.particlext:
             test_list += PARTICL_SCRIPTS_EXT
+        if args.particltiming:
+            test_list += PARTICL_SCRIPTS_TIMING
 
     # Remove the test cases that the user has explicitly asked to exclude.
     if args.exclude:
