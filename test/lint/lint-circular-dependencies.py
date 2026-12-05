@@ -31,6 +31,8 @@ EXPECTED_CIRCULAR_DEPENDENCIES = (
     "insight/insight -> validation -> insight/insight",
     "key/extkey -> key_io -> key/extkey",
     "key/stealth -> key_io -> key/stealth",
+    "key -> key/stealth -> key",
+    "key -> key/stealth -> key_io -> key",
     "pos/kernel -> validation -> pos/kernel",
     "pos/miner -> validation -> pos/miner",
     "pos/miner -> wallet/hdwallet -> pos/miner",

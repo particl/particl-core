@@ -33,7 +33,7 @@
 #include <utility>
 
 // Particl
-#include <anon.h>
+#include <policy/policy.h>
 
 static constexpr double INF_FEERATE = 1e99;
 
