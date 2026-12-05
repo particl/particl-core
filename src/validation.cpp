@@ -861,7 +861,8 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     if (state.m_has_anon_input && gArgs.GetBoolArg("-checkpeerheight", true) &&
-        m_active_chainstate.m_chain.Height() < particl::GetNumBlocksOfPeers() - 1) {
+        m_active_chainstate.m_chain.Height() < particl::GetNumBlocksOfPeers() - 1 &&
+        particl::PeerHeightsCredible(m_active_chainstate.m_chain.Tip())) {
         LogPrintf("%s: Ignoring anon transaction while chain syncs height %d - peers %d.\n",
             __func__, m_active_chainstate.m_chain.Height(), particl::GetNumBlocksOfPeers());
         return state.Error("Syncing");
@@ -1626,7 +1627,8 @@ bool CChainState::IsInitialBlockDownload() const
         return true;
     if (fParticlMode && check_peer_height &&
         (particl::GetNumPeers() < 1 ||
-         m_chain.Tip()->nHeight < particl::GetNumBlocksOfPeers() - 10))
+         (m_chain.Tip()->nHeight < particl::GetNumBlocksOfPeers() - 10 &&
+          particl::PeerHeightsCredible(m_chain.Tip()))))
         return true;
 
     LogPrintf("Leaving InitialBlockDownload (latching to false)\n");
@@ -3346,6 +3348,8 @@ void CChainState::UpdateTip(const CBlockIndex* pindexNew)
         }
         return;
     }
+
+    particl::TipChanged();
 
     // New best block
     if (m_mempool) {
@@ -6524,6 +6528,30 @@ void UpdateNumBlocksOfPeers(ChainstateManager &chainman, NodeId id, int height) 
 int GetNumBlocksOfPeers()
 {
     return nPeerBlocks;
+}
+
+static constexpr int64_t PEER_HEIGHT_MAX_TIP_AGE = 10 * 60;
+static constexpr int64_t PEER_HEIGHT_PROGRESS_WINDOW = 5 * 60;
+static std::atomic<int64_t> time_last_tip_change{0};
+
+void TipChanged()
+{
+    time_last_tip_change = GetTime();
+}
+
+bool PeerHeightsCredible(const CBlockIndex *tip)
+{
+    const int64_t now = GetTime();
+    int64_t changed = time_last_tip_change.load();
+    if (changed == 0) {
+        // The first call after start: peers get the window to begin delivering
+        time_last_tip_change.compare_exchange_strong(changed, now);
+        changed = time_last_tip_change.load();
+    }
+    // A claim nobody backs with blocks expires, and a peer can't change the tip without valid blocks
+    const bool tip_is_old = tip->GetBlockTime() + PEER_HEIGHT_MAX_TIP_AGE < now;
+    const bool blocks_arriving = now - changed < PEER_HEIGHT_PROGRESS_WINDOW;
+    return tip_is_old && blocks_arriving;
 }
 
 void SetNumBlocksOfPeers(int num_blocks)

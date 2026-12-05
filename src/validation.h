@@ -175,6 +175,10 @@ int GetNumPeers();
 int GetNumBlocksOfPeers();
 /** Set the median number of blocks that other nodes claim to have - debug only */
 void SetNumBlocksOfPeers(int num_blocks);
+/** Record that the active chain's tip changed */
+void TipChanged();
+/** Return true while the heights peers claim should be believed: the tip is old and blocks are still arriving */
+bool PeerHeightsCredible(const CBlockIndex *tip);
 
 /** Return the current utxo sum */
 CAmount GetUTXOSum(CChainState &chainstate);
