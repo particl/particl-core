@@ -377,6 +377,7 @@ PARTICL_SCRIPTS_EXT = [
     'feature_part_vote_extra.py',
     'p2p_part_badblock.py',
     'p2p_part_peerheight.py',
+    'p2p_part_smsg.py',
 ]
 
 INSIGHT_SCRIPTS = [
