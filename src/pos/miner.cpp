@@ -300,12 +300,14 @@ void ThreadStakeMiner(size_t nThreadID, std::vector<std::shared_ptr<wallet::CWal
         }
 
         int num_blocks_of_peers, num_nodes;
+        bool peer_heights_credible;
         {
             LOCK(cs_main);
             nBestHeight = chainman->ActiveChain().Height();
             nBestTime = chainman->ActiveChain().Tip()->nTime;
             num_blocks_of_peers = particl::GetNumBlocksOfPeers();
             num_nodes = particl::GetNumPeers();
+            peer_heights_credible = particl::PeerHeightsCredible(chainman->ActiveChain().Tip());
         }
 
         if (fTryToSync) {
@@ -326,7 +328,7 @@ void ThreadStakeMiner(size_t nThreadID, std::vector<std::shared_ptr<wallet::CWal
             continue;
         }
 
-        if (check_peer_height && nBestHeight < num_blocks_of_peers - 1) {
+        if (check_peer_height && peer_heights_credible && nBestHeight < num_blocks_of_peers - 1) {
             fIsStaking = false;
             LogPrint(BCLog::POS, "%s: nBestHeight < GetNumBlocksOfPeers(), %d, %d\n", __func__, nBestHeight, num_blocks_of_peers);
             condWaitFor(nThreadID, nMinerSleep * 4);
