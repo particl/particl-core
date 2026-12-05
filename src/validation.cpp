@@ -4942,7 +4942,8 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
         }
 
         if (!particl::CheckBlockSignature(block)) {
-            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-block-signature", "bad block signature");
+            // The block hash does not commit to the signature, so a copy with a bad one says nothing about the block
+            return state.Invalid(BlockValidationResult::BLOCK_MUTATED, "bad-block-signature", "bad block signature");
         }
     } else {
         // First transaction must be coinbase, the rest must not be
@@ -5168,7 +5169,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     if (fParticlMode) {
         if (block.IsProofOfStake()) {
             if (!chainman.IsInitialBlockDownload() &&
-                !particl::CheckStakeUnique(block)) {
+                !particl::CheckStakeUnique(block, /*fUpdate=*/false)) {
                 //state.DoS(10, false, "bad-cs-duplicate", false, "duplicate coinstake");
 
                 state.nFlags |= BLOCK_FAILED_DUPLICATE_STAKE;
@@ -5239,6 +5240,11 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
             if (!CheckProofOfStake(chainman.ActiveChainstate(), state, pindexPrev, *block.vtx[0], block.nTime, block.nBits, hashProof, targetProofOfStake)) {
                 LogError("ContextualCheckBlock(): check proof-of-stake failed for block %s\n", block.GetHash().ToString());
                 return false;
+            }
+
+            // Recorded only after the stake is verified, or a block that cannot spend the kernel could claim it first
+            if (!chainman.IsInitialBlockDownload() && !(state.nFlags & BLOCK_FAILED_DUPLICATE_STAKE)) {
+                particl::CheckStakeUnique(block);
             }
         } else {
             bool fCheckPOW = true; // TODO: pass properly
@@ -5711,11 +5717,18 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
             return true;
         }
         if (!ret) {
-            if (fParticlMode && state.GetResult() != BlockValidationResult::BLOCK_MISSING_PREV) {
-                // Mark block as invalid to prevent re-requesting from peer.
-                // Block will have been added to the block index in AcceptBlockHeader
-                CBlockIndex *pindex = ActiveChainstate().m_blockman.AddToBlockIndex(*block, m_best_header);
-                ActiveChainstate().InvalidBlockFound(pindex, state);
+            if (fParticlMode) {
+                // Stops re-requests, so only for an entry without data and a failure of data the block hash commits to
+                const BlockValidationResult result{state.GetResult()};
+                const bool may_be_valid{result == BlockValidationResult::BLOCK_MISSING_PREV ||
+                                        result == BlockValidationResult::BLOCK_MUTATED ||
+                                        result == BlockValidationResult::BLOCK_TIME_FUTURE ||
+                                        result == BlockValidationResult::BLOCK_HEADER_LOW_WORK};
+                CBlockIndex *pindex_failed{may_be_valid ? nullptr : m_blockman.LookupBlockIndex(block->GetHash())};
+                if (pindex_failed && !(pindex_failed->nStatus & BLOCK_HAVE_DATA) &&
+                    (!block->IsProofOfStake() || BlockWitnessMerkleRoot(*block) == block->hashWitnessMerkleRoot)) {
+                    ActiveChainstate().InvalidBlockFound(pindex_failed, state);
+                }
             }
             if (m_options.signals) {
                 m_options.signals->BlockChecked(*block, state);
