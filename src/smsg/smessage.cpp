@@ -203,12 +203,18 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
 {
     int64_t nLastPrunedFundingTxns = 0;
     uint32_t nLoop = 0;
-    std::vector<std::pair<int64_t, NodeId> > vTimedOutLocks;
+    struct EndedLock {
+        int64_t m_bucket;
+        NodeId m_peer;
+        uint32_t m_wanted;
+        bool m_timed_out;
+    };
+    std::vector<EndedLock> vEndedLocks;
     while (fSecMsgEnabled) {
         nLoop++;
         int64_t now = GetAdjustedTimeInt();
 
-        vTimedOutLocks.resize(0);
+        vEndedLocks.resize(0);
         int64_t cutoffTime = now - SMSG_RETENTION;
         {
             LOCK(smsg_module->cs_smsg);
@@ -249,14 +255,18 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         }
                     }
 
+                    if (it->second.nLockCount > 0) {
+                        vEndedLocks.push_back({it->first, it->second.nLockPeerId, it->second.nLockWanted, /*m_timed_out=*/false});
+                    }
                     smsg_module->buckets.erase(it++);
                 } else {
                     if (it->second.nLockCount > 0) { // Tick down nLockCount, to eventually expire if peer never sends data
                         it->second.nLockCount--;
 
                         if (it->second.nLockCount == 0) { // lock timed out
-                            vTimedOutLocks.push_back(std::make_pair(it->first, it->second.nLockPeerId)); // g_connman->m_nodes_mutex
+                            vEndedLocks.push_back({it->first, it->second.nLockPeerId, it->second.nLockWanted, /*m_timed_out=*/true}); // g_connman->m_nodes_mutex
                             it->second.nLockPeerId = -1;
+                            it->second.nLockWanted = 0;
                         }
                     }
                     ++it;
@@ -311,9 +321,11 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
             }
         }
 
-        for (std::vector<std::pair<int64_t, NodeId> >::iterator it(vTimedOutLocks.begin()); it != vTimedOutLocks.end(); it++) {
-            NodeId nPeerId = it->second;
-            LogPrint(BCLog::SMSG, "Lock on bucket %d for peer %d timed out.\n", it->first, nPeerId);
+        for (const auto &ended : vEndedLocks) {
+            NodeId nPeerId = ended.m_peer;
+            if (ended.m_timed_out) {
+                LogPrint(BCLog::SMSG, "Lock on bucket %d for peer %d timed out.\n", ended.m_bucket, nPeerId);
+            }
 
             // Look through the nodes for the peer that locked this bucket
 
@@ -324,6 +336,10 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         continue;
                     }
 
+                    pnode->smsgData.ReturnWanted(ended.m_wanted);
+                    if (!ended.m_timed_out) {
+                        break;
+                    }
                     smsg_module->SmsgMisbehaving(pnode, 5);
                     LOCK(pnode->smsgData.cs_smsg_net);
                     // SmsgMisbehaving may just have set a longer ignore
@@ -1736,6 +1752,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
                 }
                 bucket.nLockCount   = 3; // lock this bucket for at most 3 * SMSG_THREAD_DELAY seconds, unset when peer sends smsgMsg
                 bucket.nLockPeerId  = pfrom->GetId();
+                bucket.nLockWanted  = n_messages;
                 m_node->connman->PushMessage(pfrom,
                     NetMsg::Make(SMSGMsgType::WANT, vchDataOut));
             }
@@ -3292,12 +3309,6 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
         } else {
             pfrom->smsgData.m_want_requested.erase(it_asked);
         }
-
-        if (nBunch > (uint32_t)pfrom->smsgData.m_num_want_sent) {
-            pfrom->smsgData.m_num_want_sent = 0;
-        } else {
-            pfrom->smsgData.m_num_want_sent -= nBunch;
-        }
     }
 
     if (nBunch == 0 || nBunch > num_asked || nBunch > MAX_BUNCH_MESSAGES || vchData.size() > MAX_BUNCH_BYTES) {
@@ -3309,8 +3320,10 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
             // Release this peer's lock on the bucket, if it holds it
             auto itb = buckets.find(bktTime);
             if (itb != buckets.end() && itb->second.nLockPeerId == pfrom->GetId()) {
+                pfrom->smsgData.ReturnWanted(itb->second.nLockWanted);
                 itb->second.nLockCount = 0;
                 itb->second.nLockPeerId = -1;
+                itb->second.nLockWanted = 0;
             }
         } // cs_smsg
         return SMSG_GENERAL_ERROR;
@@ -3407,8 +3420,10 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
         }
 
         if (itb->second.nLockPeerId == pfrom->GetId()) {
+            pfrom->smsgData.ReturnWanted(itb->second.nLockWanted);
             itb->second.nLockCount  = 0; // This node has received data from peer, release lock
             itb->second.nLockPeerId = -1;
+            itb->second.nLockWanted = 0;
         }
         itb->second.hashBucket(itb->first);
     } // cs_smsg
@@ -3674,6 +3689,7 @@ void CSMSG::ReleaseBucketLocks(NodeId node_id)
         if (entry.second.nLockCount > 0 && entry.second.nLockPeerId == node_id) {
             entry.second.nLockCount = 0;
             entry.second.nLockPeerId = -1;
+            entry.second.nLockWanted = 0;
         }
     }
 }

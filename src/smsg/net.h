@@ -50,6 +50,12 @@ public:
     //! Buckets this node sent the peer a smsgWant for, and how many asked messages it has not delivered yet: a smsgMsg is only taken for these
     std::map<int64_t, uint32_t> m_want_requested GUARDED_BY(cs_smsg_net);
 
+    //! A lock this peer held has ended: its asked messages are no longer in flight
+    void ReturnWanted(uint32_t n) {
+        LOCK(cs_smsg_net);
+        m_num_want_sent = n < m_num_want_sent ? m_num_want_sent - n : 0;
+    }
+
     void DecSmsgMisbehaving() {
         LOCK(cs_smsg_net);
         if (m_receive_counter < SMSG_RCVCOUNT_REDUCE) {

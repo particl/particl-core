@@ -234,6 +234,7 @@ public:
         nActive         = 0;
         nLockCount      = 0;
         nLockPeerId     = -1;
+        nLockWanted     = 0;
     };
 
     void hashBucket(int64_t bucket_time);
@@ -245,6 +246,7 @@ public:
     uint32_t              nActive;        // Number of untimedout messages in bucket
     uint32_t              nLockCount;     // set when smsgWant first sent, unset at end of smsgMsg, ticks down in ThreadSecureMsg()
     NodeId                nLockPeerId;    // id of peer that bucket is locked for
+    uint32_t              nLockWanted;    // messages asked of that peer under this lock, returned to its count when the lock ends
 
     std::set<SecMsgToken> setTokens;
 };
