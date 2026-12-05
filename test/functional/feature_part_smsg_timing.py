@@ -18,7 +18,7 @@ from test_framework.test_particl import ParticlTestFramework
 from test_framework.messages import msg_ping
 from test_framework.util import assert_equal
 
-_smsg = __import__('p2p_part_smsg')
+import p2p_part_smsg as _smsg
 
 DAYS_RETENTION = 7
 

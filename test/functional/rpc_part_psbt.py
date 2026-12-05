@@ -32,12 +32,12 @@ class PSBTTest(ParticlTestFramework):
         nodes[1].extkeyimportmaster(nodes[1].mnemonic('new')['master'])
 
         wallet = self.nodes[0].get_wallet_rpc("default_wallet")
-        unconfirmed_txid = wallet.sendtoaddress(wallet.getnewaddress(), 0.5)
+        wallet.sendtoaddress(wallet.getnewaddress(), 0.5)
 
         self.log.info("Crafting PSBT using an unconfirmed input")
         target_address = self.nodes[1].getnewaddress()
         psbtx1 = wallet.walletcreatefundedpsbt([], {target_address: 0.1}, 0, {'fee_rate': 1, 'maxconf': 0})['psbt']
-        decoded = self.nodes[0].decodepsbt(psbtx1)
+        self.nodes[0].decodepsbt(psbtx1)
         signed_tx1 = wallet.walletprocesspsbt(psbtx1)
         txid1 = self.nodes[0].sendrawtransaction(signed_tx1['hex'])
 

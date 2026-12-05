@@ -39,7 +39,6 @@
 // Particl
 #include <util/strencodings.h>
 #include <smsg/securemessage.h>
-#include <compat/endian.h>
 
 
 namespace Consensus {

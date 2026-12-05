@@ -15,13 +15,15 @@ canonical parse in VerifyMLSAG rejects it.  No MLSAG reconstruction or
 re-signing is needed because nothing binds the raw split-commitment bytes.
 """
 
+from typing import Optional
+
 from test_framework.test_particl import ParticlTestFramework
 from test_framework.util import assert_raises_rpc_error
 
 P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
 
 
-def quad_y_is_odd(x_hex: str) -> bool:
+def quad_y_is_odd(x_hex: str) -> Optional[bool]:
     x = int(x_hex, 16)
     rhs = (pow(x, 3, P) + 7) % P
     y = pow(rhs, (P + 1) // 4, P)
