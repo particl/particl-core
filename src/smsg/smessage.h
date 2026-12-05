@@ -442,6 +442,8 @@ public:
     int Purge(std::vector<uint8_t> &vMsgId, std::string &sError);
 
     int AdjustDifficulty(int64_t time);
+    /** Release the buckets locked to a peer that has gone, it can no longer deliver */
+    void ReleaseBucketLocks(NodeId node_id);
 
     int Import(SecureMessage *psmsg, std::string &sError, bool setread, bool submitmsg, bool rehashmsg=true);
 

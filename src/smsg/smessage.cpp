@@ -65,6 +65,7 @@ Notes:
 
 #include <xxhash/xxhash.h>
 
+#include <algorithm>
 #include <errno.h>
 #include <limits>
 #include <map>
@@ -312,7 +313,8 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
 
                     smsg_module->SmsgMisbehaving(pnode, 5);
                     LOCK(pnode->smsgData.cs_smsg_net);
-                    int64_t ignoreUntil = GetTime() + SMSG_TIME_IGNORE;
+                    // SmsgMisbehaving may just have set a longer ignore
+                    int64_t ignoreUntil = std::max(pnode->smsgData.ignoreUntil, GetTime() + int64_t{SMSG_TIME_IGNORE});
                     pnode->smsgData.ignoreUntil = ignoreUntil;
 
                     // Alert peer that they are being ignored
@@ -1867,7 +1869,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             return SMSG_GENERAL_ERROR;
         }
         // Clamp max time peer can request to be ignored
-        const int64_t max_time_to_ignore = SMSG_DEFAULT_BANTIME * 2;
+        const int64_t max_time_to_ignore = m_bantime * 2;
         if (time > now + max_time_to_ignore) {
             time = now + max_time_to_ignore;
         }
@@ -3652,6 +3654,17 @@ int CSMSG::Purge(std::vector<uint8_t> &vMsgId, std::string &sError)
 
     return SMSG_NO_ERROR;
 };
+
+void CSMSG::ReleaseBucketLocks(NodeId node_id)
+{
+    LOCK(cs_smsg);
+    for (auto &entry : buckets) {
+        if (entry.second.nLockCount > 0 && entry.second.nLockPeerId == node_id) {
+            entry.second.nLockCount = 0;
+            entry.second.nLockPeerId = -1;
+        }
+    }
+}
 
 int CSMSG::AdjustDifficulty(int64_t time)
 {
