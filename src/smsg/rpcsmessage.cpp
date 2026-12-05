@@ -2789,6 +2789,7 @@ static RPCHelpMan smsggetinfo()
                     RPCResult::Type::OBJ, "", "", {
                         {RPCResult::Type::BOOL, "enabled", "True if SMSG is enabled"},
                         {RPCResult::Type::STR, "wallet", "name of the currently active wallet or \"None set\""},
+                        {RPCResult::Type::NUM, "pending_scan", /*optional=*/true, "Received messages not scanned yet"},
                     },
                 },
                 RPCExamples{
@@ -2810,6 +2811,7 @@ static RPCHelpMan smsggetinfo()
         }
         obj.pushKV("enabled_wallets", wallet_names);
 #endif
+        obj.pushKV("pending_scan", (int)smsgModule.NumPendingScan());
     }
 
     return obj;

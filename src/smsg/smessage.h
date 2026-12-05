@@ -461,6 +461,24 @@ void AddOptions(ArgsManager& argsman);
 const char *GetString(size_t errorCode);
 
 extern std::atomic<bool> fSecMsgEnabled;
+/** A key a received message is tried against, copied under cs_smsg so decryption holds no lock */
+struct ScanKey
+{
+    CKeyID address;
+    CKey key;
+    bool anon{false};
+    //! A locked wallet holds this address's key
+    bool locked{false};
+};
+
+struct ScanKeys
+{
+    std::vector<ScanKey> store_keys;
+    std::vector<ScanKey> wallet_keys;
+    //! Wallets that were locked when the keys were copied
+    std::vector<std::shared_ptr<wallet::CWallet>> locked_wallets;
+};
+
 class CSMSG
 {
 public:
@@ -507,6 +525,13 @@ public:
     int WalletKeyChanged(CKeyID &keyId, const std::string &sLabel, ChangeType mode);
 
     int ScanMessage(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayload, bool reportToGui, bool &received_msg, bool unlocking=false);
+    void GatherScanKeys(ScanKeys &scan_keys);
+    int ScanWithKeys(const ScanKeys &scan_keys, const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayload, bool reportToGui, bool &received_msg, bool unlocking=false, bool lock_rechecked=false);
+    /** Record a received message for the scan thread, it is stored before it is scanned */
+    int AppendPending(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayload);
+    /** Scan the received messages recorded since the last call, and any a previous run left */
+    void ProcessPending();
+    uint32_t NumPendingScan() const { return m_num_pending + m_num_processing; }
 
     int GetStoredKey(const CKeyID &ckid, CPubKey &cpkOut);
     int GetLocalKey(const CKeyID &ckid, CPubKey &cpkOut);
@@ -607,6 +632,12 @@ public:
     CThreadInterrupt m_thread_interrupt;
     std::thread thread_smsg;
     std::thread thread_smsg_pow;
+    std::thread thread_smsg_scan;
+
+    bool m_scan_paused{false};
+    Mutex m_pending_mutex;
+    std::atomic<uint32_t> m_num_pending{0};
+    std::atomic<uint32_t> m_num_processing{0};
 
     bool m_track_funding_txns{false};
     SecMsgDB m_chain_sync_db;

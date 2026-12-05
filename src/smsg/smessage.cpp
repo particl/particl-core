@@ -103,6 +103,31 @@ uint32_t SMSG_MAX_PAID_TTL      = SMSG_SECONDS_IN_DAY * 31;
 uint32_t SMSG_RETENTION         = SMSG_MAX_PAID_TTL;
 
 const size_t MAX_BUNCH_MESSAGES = 500;
+static constexpr std::chrono::milliseconds SMSG_SCAN_INTERVAL{500};
+// Not .dat files, which BuildBucketSet and WalletUnlocked read as bucket and unscanned files
+static const char *SCAN_PENDING_FILE = "scan_pending.bin";
+static const char *SCAN_PROCESSING_FILE = "scan_processing.bin";
+static const char *SCAN_REST_FILE = "scan_rest.bin";
+
+static uint32_t CountPendingFile(const fs::path &path)
+{
+    FILE *fp;
+    if (!(fp = fopen(fs::PathToString(path).c_str(), "rb"))) {
+        return 0;
+    }
+    uint32_t num_messages = 0;
+    uint8_t header_buffer[SMSG_HDR_LEN];
+    while (fread(header_buffer, sizeof(uint8_t), SMSG_HDR_LEN, fp) == (size_t)SMSG_HDR_LEN) {
+        SecureMessage smsg(header_buffer);
+        if (smsg.nPayload > SMSG_MAX_MSG_WORST_PAID || fseek(fp, smsg.nPayload, SEEK_CUR) != 0) {
+            break;
+        }
+        num_messages++;
+    }
+    fclose(fp);
+    return num_messages;
+}
+
 const size_t MAX_BUNCH_BYTES = SMSG_MAX_MSG_BYTES_PAID * 4;
 const uint16_t MAX_WANT_SENT = 16000;
 const size_t SMSG_MAX_SHOW = 64;
@@ -483,6 +508,21 @@ void ThreadSecureMsgPow(smsg::CSMSG *smsg_module)
     return;
 };
 
+/** Scan received messages on a fixed interval, so the time decryption takes doesn't reach the network thread */
+void ThreadSecureMsgScan(smsg::CSMSG *smsg_module)
+{
+    while (fSecMsgEnabled) {
+        if (!smsg_module->m_scan_paused) {
+            try {
+                smsg_module->ProcessPending();
+            } catch (const std::exception &e) {
+                LogPrintf("%s: %s\n", __func__, e.what());
+            }
+        }
+        smsg_module->m_thread_interrupt.sleep_for(SMSG_SCAN_INTERVAL);
+    }
+};
+
 void AddOptions(ArgsManager& argsman)
 {
     argsman.AddArg("-smsg", "Enable secure messaging. (default: true)", ArgsManager::ALLOW_ANY, OptionsCategory::SMSG);
@@ -493,6 +533,7 @@ void AddOptions(ArgsManager& argsman)
     argsman.AddArg("-smsgbantime=<n>", strprintf("Number of seconds to ignore misbehaving peers for (default: %u)", SMSG_DEFAULT_BANTIME), ArgsManager::ALLOW_ANY, OptionsCategory::SMSG);
     argsman.AddArg("-smsgmaxreceive=<n>", strprintf("Max number of data messages to tolerate from peers, counter decreases over time (default: %u)", SMSG_DEFAULT_MAXRCV), ArgsManager::ALLOW_ANY, OptionsCategory::SMSG);
     argsman.AddArg("-smsgsregtestadjust", "Adjust durations in regtest (default: true)", ArgsManager::ALLOW_ANY, OptionsCategory::HIDDEN);
+    argsman.AddArg("-smsgscanpause", "Leave received messages unscanned, for testing (default: false)", ArgsManager::ALLOW_ANY, OptionsCategory::HIDDEN);
     return;
 };
 
@@ -961,9 +1002,12 @@ bool CSMSG::Start(std::shared_ptr<wallet::CWallet> pwalletIn, std::vector<std::s
 
     m_smsg_max_receive_count = gArgs.GetIntArg("-smsgmaxreceive", SMSG_DEFAULT_MAXRCV);
     m_bantime = gArgs.GetIntArg("-smsgbantime", SMSG_DEFAULT_BANTIME);
+    m_scan_paused = gArgs.GetBoolArg("-smsgscanpause", false);
     m_addnewkeys = gArgs.GetBoolArg("-smsgsaddnewkeys", false);
     m_notify_cmd = gArgs.GetArg("-smsgnotify", "");
     m_smsg_storedir = gArgs.GetDataDirNet() / fs::PathFromString(STORE_DIR);
+    m_num_processing = CountPendingFile(m_smsg_storedir / fs::PathFromString(SCAN_PROCESSING_FILE));
+    m_num_pending = CountPendingFile(m_smsg_storedir / fs::PathFromString(SCAN_PENDING_FILE));
 
 #ifdef ENABLE_WALLET
     UnloadAllWallets();
@@ -1035,6 +1079,7 @@ bool CSMSG::Start(std::shared_ptr<wallet::CWallet> pwalletIn, std::vector<std::s
     m_thread_interrupt.reset();
     thread_smsg = std::thread(&util::TraceThread, "smsg", std::function<void()>(std::bind(&ThreadSecureMsg, this)));
     thread_smsg_pow = std::thread(&util::TraceThread, "smsg-pow", std::function<void()>(std::bind(&ThreadSecureMsgPow, this)));
+    thread_smsg_scan = std::thread(&util::TraceThread, "smsg-scan", std::function<void()>(std::bind(&ThreadSecureMsgScan, this)));
 
 #ifdef ENABLE_WALLET
     m_wallet_load_handler = interfaces::MakeHandler(wallet::NotifyWalletAdded.connect(std::bind(&ListenWalletAdded, this, std::placeholders::_1)));
@@ -1070,6 +1115,9 @@ bool CSMSG::Shutdown()
     }
     if (thread_smsg_pow.joinable()) {
         thread_smsg_pow.join();
+    }
+    if (thread_smsg_scan.joinable()) {
+        thread_smsg_scan.join();
     }
 
     Finalise();
@@ -2654,40 +2702,88 @@ int CSMSG::WalletKeyChanged(CKeyID &keyId, const std::string &sLabel, ChangeType
   * if !reportToGui don't fire NotifySecMsgInboxChanged
   *  - loads messages received when wallet locked in bulk.
   */
+void CSMSG::GatherScanKeys(ScanKeys &scan_keys)
+{
+    LOCK(cs_smsg);
+    for (auto &p : keyStore.mapKeys) {
+        if (!(p.second.nFlags & SMK_RECEIVE_ON)) {
+            continue;
+        }
+        scan_keys.store_keys.push_back({p.first, p.second.key, bool(p.second.nFlags & SMK_RECEIVE_ANON), false});
+    }
+#ifdef ENABLE_WALLET
+    for (const auto &address : addresses) {
+        if (!address.fReceiveEnabled) {
+            continue;
+        }
+        ScanKey scan_key{address.address, CKey(), address.fReceiveAnon, false};
+        for (const auto &pw : m_vpwallets) {
+            if (pw->IsLocked()) {
+                if (pw->HaveKey(address.address)) {
+                    scan_key.locked = true;
+                }
+                continue;
+            }
+            if (pw->GetKey(address.address, scan_key.key)) {
+                break;
+            }
+        }
+        scan_keys.wallet_keys.push_back(scan_key);
+    }
+    for (const auto &pw : m_vpwallets) {
+        if (pw->IsLocked()) {
+            scan_keys.locked_wallets.push_back(pw);
+        }
+    }
+#endif
+}
+
+static bool WalletUnlockedSince(const ScanKeys &scan_keys)
+{
+#ifdef ENABLE_WALLET
+    for (const auto &pw : scan_keys.locked_wallets) {
+        if (!pw->IsLocked()) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 int CSMSG::ScanMessage(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayload, bool reportToGui, bool &fOwnMessage, bool unlocking)
+{
+    ScanKeys scan_keys;
+    GatherScanKeys(scan_keys);
+    return ScanWithKeys(scan_keys, pHeader, pPayload, nPayload, reportToGui, fOwnMessage, unlocking);
+}
+
+int CSMSG::ScanWithKeys(const ScanKeys &scan_keys, const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayload, bool reportToGui, bool &fOwnMessage, bool unlocking, bool lock_rechecked)
 {
     LogPrint(BCLog::SMSG, "%s\n", __func__);
 
     fOwnMessage = false;
     MessageData msg; // placeholder
     CKeyID addressTo;
-    for (auto &p : keyStore.mapKeys) {
-        auto &address = p.first;
-        auto &key = p.second;
-
-        if (!(key.nFlags & SMK_RECEIVE_ON)) {
-            continue;
-        }
-
-        if (!(key.nFlags & SMK_RECEIVE_ANON)) {
+    for (const auto &scan_key : scan_keys.store_keys) {
+        if (!scan_key.anon) {
             // Have to do full decrypt to see address from
-            if (Decrypt(false, key.key, address, pHeader, pPayload, nPayload, msg) == 0) {
+            if (Decrypt(false, scan_key.key, scan_key.address, pHeader, pPayload, nPayload, msg) == 0) {
                 if (LogAcceptCategory(BCLog::SMSG)) {
                     LogPrintf("Decrypted message with %s.\n", EncodeDestination(PKHash(addressTo)));
                 }
                 if (msg.sFromAddress.compare("anon") != 0) {
                     fOwnMessage = true;
                 }
-                addressTo = address;
+                addressTo = scan_key.address;
                 break;
             }
         } else {
-            if (Decrypt(true, key.key, address, pHeader, pPayload, nPayload, msg) == 0) {
+            if (Decrypt(true, scan_key.key, scan_key.address, pHeader, pPayload, nPayload, msg) == 0) {
                 if (LogAcceptCategory(BCLog::SMSG)) {
                     LogPrintf("Decrypted message with %s.\n", EncodeDestination(PKHash(addressTo)));
                 }
                 fOwnMessage = true;
-                addressTo = address;
+                addressTo = scan_key.address;
                 break;
             }
         }
@@ -2695,34 +2791,18 @@ int CSMSG::ScanMessage(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t
 
     bool was_locked = false;
     if (!fOwnMessage) {
-#ifdef ENABLE_WALLET
-
-        for (std::vector<SecMsgAddress>::iterator it = addresses.begin(); it != addresses.end(); ++it) {
-            if (!it->fReceiveEnabled) {
+        for (const auto &scan_key : scan_keys.wallet_keys) {
+            addressTo = scan_key.address;
+            if (scan_key.locked) {
+                was_locked = true;
+            }
+            if (!scan_key.key.IsValid()) {
                 continue;
             }
 
-            addressTo = it->address;
-
-            CKey keyDest;
-            for (const auto &pw : m_vpwallets) {
-                if (pw->IsLocked()) {
-                    if (pw->HaveKey(addressTo)) {
-                        was_locked = true;
-                    }
-                    continue;
-                }
-                if (pw->GetKey(addressTo, keyDest)) {
-                    break;
-                }
-            }
-            if (!keyDest.IsValid()) {
-                continue;
-            }
-
-            if (!it->fReceiveAnon) {
+            if (!scan_key.anon) {
                 // Have to do full decrypt to see address from
-                if (Decrypt(false, keyDest, addressTo, pHeader, pPayload, nPayload, msg) == 0) {
+                if (Decrypt(false, scan_key.key, addressTo, pHeader, pPayload, nPayload, msg) == 0) {
                     if (LogAcceptCategory(BCLog::SMSG)) {
                         LogPrintf("Decrypted message with %s.\n", EncodeDestination(PKHash(addressTo)));
                     }
@@ -2732,7 +2812,7 @@ int CSMSG::ScanMessage(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t
                     break;
                 }
             } else {
-                if (Decrypt(true, keyDest, addressTo, pHeader, pPayload, nPayload, msg) == 0) {
+                if (Decrypt(true, scan_key.key, addressTo, pHeader, pPayload, nPayload, msg) == 0) {
                     if (LogAcceptCategory(BCLog::SMSG)) {
                         LogPrintf("Decrypted message with %s.\n", EncodeDestination(PKHash(addressTo)));
                     }
@@ -2741,15 +2821,20 @@ int CSMSG::ScanMessage(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t
                 }
             }
         }
-#endif
     }
 
     if (!fOwnMessage && was_locked && !unlocking) {
+        // WalletUnlocked reads the stored messages under cs_smsg, so the lock is checked again under the hold that stores
+        LOCK(cs_smsg);
+        if (!lock_rechecked && WalletUnlockedSince(scan_keys)) {
+            ScanKeys fresh_keys;
+            GatherScanKeys(fresh_keys);
+            return ScanWithKeys(fresh_keys, pHeader, pPayload, nPayload, reportToGui, fOwnMessage, unlocking, /*lock_rechecked=*/true);
+        }
         LogPrint(BCLog::SMSG, "%s: Wallet is locked, storing message to scan later.\n", __func__);
         // Only save unscanned if there are addresses
         // was_locked will only be set if addresses.size() > 0
-        int rv;
-        if ((rv = StoreUnscanned(pHeader, pPayload, nPayload)) != 0) {
+        if (StoreUnscanned(pHeader, pPayload, nPayload) != 0) {
             return SMSG_GENERAL_ERROR;
         }
         return SMSG_WALLET_LOCKED;
@@ -2817,6 +2902,107 @@ int CSMSG::ScanMessage(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t
 
     return SMSG_NO_ERROR;
 };
+
+int CSMSG::AppendPending(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayload)
+{
+    LOCK(m_pending_mutex);
+    const fs::path path = m_smsg_storedir / fs::PathFromString(SCAN_PENDING_FILE);
+    FILE *fp;
+    if (!(fp = fopen(fs::PathToString(path).c_str(), "ab"))) {
+        return errorN(SMSG_GENERAL_ERROR, "%s - Can't open file, error: %s.", __func__, strerror(errno));
+    }
+    if (fwrite(pHeader, sizeof(uint8_t), SMSG_HDR_LEN, fp) != (size_t)SMSG_HDR_LEN
+        || fwrite(pPayload, sizeof(uint8_t), nPayload, fp) != nPayload) {
+        fclose(fp);
+        return errorN(SMSG_GENERAL_ERROR, "%s - fwrite failed, error: %s.", __func__, strerror(errno));
+    }
+    fclose(fp);
+    m_num_pending++;
+    return SMSG_NO_ERROR;
+}
+
+void CSMSG::ProcessPending()
+{
+    const fs::path pending_path = m_smsg_storedir / fs::PathFromString(SCAN_PENDING_FILE);
+    const fs::path processing_path = m_smsg_storedir / fs::PathFromString(SCAN_PROCESSING_FILE);
+    {
+        LOCK(m_pending_mutex);
+        // A processing file still here was left by a previous run, it goes first
+        if (!fs::exists(processing_path)) {
+            if (!fs::exists(pending_path)) {
+                return;
+            }
+            fs::rename(pending_path, processing_path);
+            m_num_processing = m_num_pending.exchange(0);
+        }
+    }
+
+    FILE *fp;
+    if (!(fp = fopen(fs::PathToString(processing_path).c_str(), "rb"))) {
+        LogPrintf("%s: Can't open %s, error: %s.\n", __func__, fs::PathToString(processing_path), strerror(errno));
+        return;
+    }
+
+    ScanKeys scan_keys;
+    GatherScanKeys(scan_keys);
+    const int64_t now = GetAdjustedTime();
+    uint8_t header_buffer[SMSG_HDR_LEN];
+    std::vector<uint8_t> vchData;
+    uint32_t num_scanned = 0;
+    for (;;) {
+        if (!fSecMsgEnabled) {
+            // Stopping: keep what is left for the next start, without the messages already scanned
+            const fs::path rest_path = m_smsg_storedir / fs::PathFromString(SCAN_REST_FILE);
+            FILE *fp_rest;
+            if (!(fp_rest = fopen(fs::PathToString(rest_path).c_str(), "wb"))) {
+                fclose(fp);
+                return;
+            }
+            uint8_t buffer[4096];
+            size_t num_read;
+            bool copied{true};
+            while ((num_read = fread(buffer, 1, sizeof(buffer), fp)) > 0) {
+                if (fwrite(buffer, 1, num_read, fp_rest) != num_read) {
+                    copied = false;
+                    break;
+                }
+            }
+            fclose(fp_rest);
+            fclose(fp);
+            if (copied) {
+                fs::rename(rest_path, processing_path);
+            }
+            return;
+        }
+        if (fread(header_buffer, sizeof(uint8_t), SMSG_HDR_LEN, fp) != (size_t)SMSG_HDR_LEN) {
+            break;
+        }
+        SecureMessage smsg(header_buffer);
+        if (smsg.nPayload < SMSG_MIN_CIPERTEXT_SIZE || smsg.nPayload > SMSG_MAX_MSG_WORST_PAID) {
+            LogPrintf("%s: Invalid payload size %u, the rest of the file is dropped.\n", __func__, smsg.nPayload);
+            break;
+        }
+        vchData.resize(smsg.nPayload);
+        if (fread(vchData.data(), sizeof(uint8_t), smsg.nPayload, fp) != smsg.nPayload) {
+            break;
+        }
+        if (now > smsg.timestamp + smsg.m_ttl) {
+            continue;
+        }
+        bool received_msg{false};
+        ScanWithKeys(scan_keys, header_buffer, vchData.data(), smsg.nPayload, true, received_msg);
+        num_scanned++;
+    }
+    fclose(fp);
+
+    try {
+        fs::remove(processing_path);
+    } catch (const fs::filesystem_error &e) {
+        LogPrintf("%s: Could not remove %s: %s.\n", __func__, fs::PathToString(processing_path), e.what());
+    }
+    m_num_processing = 0;
+    LogPrint(BCLog::SMSG, "%s: Scanned %u received messages.\n", __func__, num_scanned);
+}
 
 int CSMSG::GetLocalKey(const CKeyID &ckid, CPubKey &cpkOut)
 {
@@ -3403,9 +3589,10 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
                 break;
             }
 
-            bool received_msg{false};
-            if (ScanMessage(pHeader, pPayload, smsg.nPayload, true, received_msg) != SMSG_NO_ERROR) {
-                // ScanMessage failed
+            if (AppendPending(pHeader, pPayload, smsg.nPayload) != SMSG_NO_ERROR) {
+                // Scanned here rather than lost
+                bool received_msg{false};
+                ScanMessage(pHeader, pPayload, smsg.nPayload, true, received_msg);
             }
         } // cs_smsg
     }

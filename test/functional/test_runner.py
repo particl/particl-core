@@ -378,6 +378,7 @@ PARTICL_SCRIPTS_EXT = [
     'p2p_part_badblock.py',
     'p2p_part_peerheight.py',
     'p2p_part_smsg.py',
+    'feature_part_smsg_scan.py',
 ]
 
 INSIGHT_SCRIPTS = [
