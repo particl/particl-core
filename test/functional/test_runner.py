@@ -375,6 +375,7 @@ PARTICL_SCRIPTS_EXT = [
     'feature_part_treasury_fund.py',
     'rpc_part_tracefrozenoutputs.py',
     'feature_part_vote_extra.py',
+    'p2p_part_badblock.py',
 ]
 
 INSIGHT_SCRIPTS = [
