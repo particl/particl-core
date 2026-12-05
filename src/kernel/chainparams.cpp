@@ -564,8 +564,8 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].min_activation_height = 709632; // Approximately November 12th, 2021
 
         // The best chain should have at least this much work.
-        consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000238dbb643a13ec7933c");
-        consensus.defaultAssumeValid = uint256S("0x8bf24d60713d9a2cabd498de5168ea50a9abaacc5e7baf1f82e8c94fdb80c64d"); // 2243675
+        consensus.nMinimumChainWork = uint256S("0x0000000000000000000000000000000000000000000002474eca92c0f4247ddb");
+        consensus.defaultAssumeValid = uint256S("0x750e116445f76ae00e0711d38ad44a8025760f1b0df58e780db27b1a0c1a909c"); // 2298520
 
         consensus.nMinRCTOutputDepth = 12;
 
@@ -682,6 +682,7 @@ public:
                 { 2040810,  uint256S("0x869c6eac5d21cbc69d869f0407c7d07e3505ba4e37679876d92903bfa654c6c8")},
                 { 2180600,  uint256S("0x6227f3f2adab9b0e850aec49c0bf9b9ead61d4107d3c05dbb377001fd84a26f5")},
                 { 2243675,  uint256S("0x8bf24d60713d9a2cabd498de5168ea50a9abaacc5e7baf1f82e8c94fdb80c64d")},
+                { 2298520,  uint256S("0x750e116445f76ae00e0711d38ad44a8025760f1b0df58e780db27b1a0c1a909c")},
             }
         };
 
@@ -690,9 +691,9 @@ public:
         };
 
         chainTxData = ChainTxData{
-            // Data from RPC: getchaintxstats 4096 8bf24d60713d9a2cabd498de5168ea50a9abaacc5e7baf1f82e8c94fdb80c64d
-            .nTime    = 1789430688,
-            .nTxCount = 2870890,
+            // Data from RPC: getchaintxstats 4096 750e116445f76ae00e0711d38ad44a8025760f1b0df58e780db27b1a0c1a909c
+            .nTime    = 1796493664,
+            .nTxCount = 2927170,
             .dTxRate  = 0.008,
         };
     }
