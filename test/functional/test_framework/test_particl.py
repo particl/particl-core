@@ -158,6 +158,10 @@ class ParticlTestFramework(BitcoinTestFramework):
                 break
         assert (fPass)
 
+        # Messages are stored before the scan thread delivers them to the inbox
+        for node in (nodes[nodeA], nodes[nodeB]):
+            self.wait_until(lambda: node.smsggetinfo().get('pending_scan', 0) == 0)
+
     def stakeToHeight(self, height, fSync=True, nStakeNode=0, nSyncCheckNode=1):
         self.nodes[nStakeNode].walletsettings('stakelimit', {'height': height})
         self.nodes[nStakeNode].reservebalance(False)
