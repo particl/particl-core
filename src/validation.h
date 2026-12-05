@@ -1139,7 +1139,8 @@ extern CoinStakeCache coinStakeCache;
 extern std::map<COutPoint, uint256> mapStakeSeen;
 extern std::list<COutPoint> listStakeSeen;
 
-bool RemoveUnreceivedHeader(ChainstateManager &chainman, const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+/** Remove headers whose blocks never arrived, with their descendants. Maps each hash to true when its block was not received */
+std::map<uint256, bool> RemoveUnreceivedHeaders(ChainstateManager &chainman, const std::set<uint256> &hashes) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 size_t CountDelayedBlocks() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
 

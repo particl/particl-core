@@ -6707,44 +6707,69 @@ void CheckDelayedBlocks(BlockManager &blockman, BlockValidationState &state, con
     }
 }
 
-bool RemoveUnreceivedHeader(ChainstateManager &chainman, const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+std::map<uint256, bool> RemoveUnreceivedHeaders(ChainstateManager &chainman, const std::set<uint256> &hashes) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
-    node::BlockMap::iterator mi = chainman.BlockIndex().find(hash);
-    if (mi != chainman.BlockIndex().end() && (mi->second->nFlags & BLOCK_ACCEPTED)) {
-        return false;
+    std::map<uint256, bool> not_received;
+    std::vector<BlockMap::iterator> roots;
+    for (const uint256 &hash : hashes) {
+        BlockMap::iterator mi = chainman.BlockIndex().find(hash);
+        if (mi == chainman.BlockIndex().end()) {
+            not_received[hash] = true; // Was already removed, peer misbehaving
+            continue;
+        }
+        if (mi->second->nFlags & BLOCK_ACCEPTED) {
+            not_received[hash] = false;
+            continue;
+        }
+        not_received[hash] = true;
+        roots.push_back(mi);
     }
-    if (mi == chainman.BlockIndex().end()) {
-        return true; // Was already removed, peer misbehaving
+    if (roots.empty()) {
+        return not_received;
     }
 
-    // Remove entire chain
+    // The index only links a header to its parent, so one walk collects the links for all removals.
+    // A header that isn't accepted is off the active chain, and so is everything built on it.
+    const CChain &active_chain = chainman.ActiveChain();
+    std::multimap<const CBlockIndex*, BlockMap::iterator> children;
+    for (BlockMap::iterator it = chainman.BlockIndex().begin(); it != chainman.BlockIndex().end(); ++it) {
+        const CBlockIndex *prev = it->second->pprev;
+        if (prev && !active_chain.Contains(prev)) {
+            children.emplace(prev, it);
+        }
+    }
+
+    std::set<const CBlockIndex*> scheduled;
     std::vector<BlockMap::iterator> remove_headers;
-    std::vector<BlockMap::iterator> last_round[2];
-
-    size_t n = 0;
-    last_round[n].push_back(mi);
-    remove_headers.push_back(mi);
-    while (last_round[n].size()) {
-        last_round[!n].clear();
-
-        for (BlockMap::iterator& check_header : last_round[n]) {
-            BlockMap::iterator it = chainman.BlockIndex().begin();
-            while (it != chainman.BlockIndex().end()) {
-                if (it->second->pprev == check_header->second) {
-                    if ((it->second->nFlags & BLOCK_ACCEPTED)) {
-                        LogPrintf("Can't remove header %s, descendant block %s accepted.\n", hash.ToString(), it->second->GetBlockHash().ToString());
-                        return true; // Can't remove any blocks, peer misbehaving for not sending
-                    }
-                    last_round[!n].push_back(it);
-                    remove_headers.push_back(it);
+    for (BlockMap::iterator &root : roots) {
+        if (scheduled.count(root->second)) {
+            continue;
+        }
+        std::vector<BlockMap::iterator> subtree{root};
+        bool accepted_descendant{false};
+        for (size_t i = 0; i < subtree.size() && !accepted_descendant; ++i) {
+            const auto range = children.equal_range(subtree[i]->second);
+            for (auto child = range.first; child != range.second; ++child) {
+                if (child->second->second->nFlags & BLOCK_ACCEPTED) {
+                    LogPrintf("Can't remove header %s, descendant block %s accepted.\n", root->first.ToString(), child->second->second->GetBlockHash().ToString());
+                    accepted_descendant = true; // Can't remove any blocks, peer misbehaving for not sending
+                    break;
                 }
-                it++;
+                subtree.push_back(child->second);
             }
         }
-        n = !n;
+        if (accepted_descendant) {
+            continue;
+        }
+        size_t num_new = 0;
+        for (BlockMap::iterator &entry : subtree) {
+            if (scheduled.insert(entry->second).second) {
+                remove_headers.push_back(entry);
+                num_new++;
+            }
+        }
+        LogPrintf("Removing %d loose headers from %s.\n", num_new, root->first.ToString());
     }
-
-    LogPrintf("Removing %d loose headers from %s.\n", remove_headers.size(), hash.ToString());
 
     for (auto &entry : remove_headers) {
         LogPrint(BCLog::NET, "Removing loose header %s.\n", entry->second->GetBlockHash().ToString());
@@ -6764,7 +6789,7 @@ bool RemoveUnreceivedHeader(ChainstateManager &chainman, const uint256 &hash) EX
         chainman.BlockIndex().erase(entry);
     }
 
-    return true;
+    return not_received;
 }
 
 size_t CountDelayedBlocks() EXCLUSIVE_LOCKS_REQUIRED(cs_main)
