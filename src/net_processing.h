@@ -157,6 +157,7 @@ public:
     virtual bool IncDuplicateHeaders(NodeId node_id) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
     virtual bool AddNodeHeader(NodeId node_id, const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
     virtual void RemoveNodeHeader(const uint256 &hash) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
+    virtual void SetNodeHeaderBlockReceived(const uint256 &hash, bool received) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
     virtual void RemoveNonReceivedHeaderFromNodes(node::BlockMap::iterator mi) EXCLUSIVE_LOCKS_REQUIRED(cs_main) = 0;
 
 };

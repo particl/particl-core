@@ -162,6 +162,7 @@ CoinStakeCache smsgFeeCoinstakeCache;
 CoinStakeCache smsgDifficultyCoinstakeCache(180);
 
 size_t MAX_DELAYED_BLOCKS = 64;
+size_t MAX_DELAYED_BLOCKS_PER_PEER = 16;
 int64_t MAX_DELAY_BLOCK_SECONDS = 180;
 
 class DelayedBlock
@@ -7601,11 +7602,13 @@ bool CoinStakeCache::InsertCoinStake(const uint256 &blockHash, const CTransactio
     return true;
 }
 
-static void EraseDelayedBlock(BlockManager &blockman, std::list<DelayedBlock>::iterator p, BlockValidationState &state) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
+static void EraseDelayedBlock(BlockManager &blockman, std::list<DelayedBlock>::iterator p, BlockValidationState &state, bool timed_out) EXCLUSIVE_LOCKS_REQUIRED(cs_main)
 {
     assert(state.m_chainman);
-    if (p->m_node_id > -1) {
-        if (state.m_peerman) {
+    if (state.m_peerman) {
+        // The block is dropped, so its header counts as not received again
+        state.m_peerman->SetNodeHeaderBlockReceived(p->m_pblock->GetHash(), false);
+        if (timed_out && p->m_node_id > -1) {
             state.m_peerman->MisbehavingById(p->m_node_id, 25, "Delayed block");
         }
     }
@@ -7626,14 +7629,36 @@ bool DelayBlock(BlockManager &blockman, const std::shared_ptr<const CBlock> &pbl
         state.nodeId = state.m_peerman->GetBlockSource(pblock->GetHash());
     }
     LogPrintf("Warning: %s - Previous stake modifier is null for block %s from peer %d.\n", __func__, pblock->GetHash().ToString(), state.nodeId);
+    if (state.nodeId > -1) {
+        // A peer at its limit makes room from its own blocks, the list is in arrival order
+        size_t num_from_peer = 0;
+        auto oldest_from_peer = list_delayed_blocks.end();
+        for (auto p = list_delayed_blocks.begin(); p != list_delayed_blocks.end(); ++p) {
+            if (p->m_node_id != state.nodeId) {
+                continue;
+            }
+            if (oldest_from_peer == list_delayed_blocks.end()) {
+                oldest_from_peer = p;
+            }
+            num_from_peer++;
+        }
+        if (num_from_peer >= MAX_DELAYED_BLOCKS_PER_PEER) {
+            LogPrint(BCLog::NET, "Removing Delayed block %s, too many delayed from peer %d.\n", oldest_from_peer->m_pblock->GetHash().ToString(), state.nodeId);
+            EraseDelayedBlock(blockman, oldest_from_peer, state, /*timed_out=*/false);
+            list_delayed_blocks.erase(oldest_from_peer);
+        }
+    }
     while (list_delayed_blocks.size() >= MAX_DELAYED_BLOCKS) {
         LogPrint(BCLog::NET, "Removing Delayed block %s, too many delayed.\n", pblock->GetHash().ToString());
-        EraseDelayedBlock(blockman, list_delayed_blocks.begin(), state);
+        EraseDelayedBlock(blockman, list_delayed_blocks.begin(), state, /*timed_out=*/false);
         list_delayed_blocks.erase(list_delayed_blocks.begin());
     }
     assert(list_delayed_blocks.size() < MAX_DELAYED_BLOCKS);
     state.nFlags |= BLOCK_DELAYED; // Mark to prevent further processing
     list_delayed_blocks.emplace_back(pblock, state.nodeId);
+    if (state.m_peerman) {
+        state.m_peerman->SetNodeHeaderBlockReceived(pblock->GetHash(), true);
+    }
     return true;
 }
 
@@ -7664,7 +7689,7 @@ void CheckDelayedBlocks(BlockManager &blockman, BlockValidationState &state, con
             }
             if (p->m_time + MAX_DELAY_BLOCK_SECONDS < now) {
                 LogPrint(BCLog::NET, "Removing delayed block %s, timed out.\n", p->m_pblock->GetHash().ToString());
-                EraseDelayedBlock(blockman, p, state);
+                EraseDelayedBlock(blockman, p, state, /*timed_out=*/true);
                 p = list_delayed_blocks.erase(p);
                 continue;
             }
