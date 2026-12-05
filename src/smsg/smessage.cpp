@@ -295,6 +295,13 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         ++it;
                     }
                 }
+                for (auto it = pnode->smsgData.m_want_requested.begin(); it != pnode->smsgData.m_want_requested.end(); ) {
+                    if (it->first < show_cutoff) {
+                        it = pnode->smsgData.m_want_requested.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
             }
         }
 
@@ -1724,6 +1731,8 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             if (vchDataOut.size() > 8) {
                 size_t n_messages = (vchDataOut.size() - 8) / 16;
                 pfrom->smsgData.m_num_want_sent += n_messages;
+                // Added to, not replaced: a reply to an earlier request may still arrive late
+                pfrom->smsgData.m_want_requested[time] += n_messages;
                 if (LogAcceptCategory(BCLog::SMSG, BCLog::Level::Debug)) {
                     LogPrintf("Asking peer for %u messages.\n", n_messages);
                     LogPrintf("Locking bucket %u for peer %d.\n", time, pfrom->GetId());
@@ -3280,25 +3289,38 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
         return SMSG_GENERAL_ERROR;
     }
 
-    if (nBunch > pfrom->smsgData.m_num_want_sent) {
-        LogPrintf("Error: Received unsolicited message bunch from peer %d: %d, %d.\n", pfrom->GetId(), nBunch, pfrom->smsgData.m_num_want_sent);
-        SmsgMisbehaving(pfrom, 20);
-    }
-    if (nBunch > (uint32_t)pfrom->smsgData.m_num_want_sent) {
-        pfrom->smsgData.m_num_want_sent = 0;
-    } else {
-        pfrom->smsgData.m_num_want_sent -= nBunch;
+    uint32_t num_asked{0};
+    {
+        LOCK(pfrom->smsgData.cs_smsg_net);
+        const auto it_asked = pfrom->smsgData.m_want_requested.find(bktTime);
+        if (it_asked == pfrom->smsgData.m_want_requested.end()) {
+            LogPrintf("Error: Received unsolicited message bunch from peer %d for bucket %d.\n", pfrom->GetId(), bktTime);
+            SmsgMisbehaving(pfrom, 20);
+            return SMSG_GENERAL_ERROR;
+        }
+        num_asked = it_asked->second;
+        if (nBunch < num_asked) {
+            it_asked->second -= nBunch;
+        } else {
+            pfrom->smsgData.m_want_requested.erase(it_asked);
+        }
+
+        if (nBunch > (uint32_t)pfrom->smsgData.m_num_want_sent) {
+            pfrom->smsgData.m_num_want_sent = 0;
+        } else {
+            pfrom->smsgData.m_num_want_sent -= nBunch;
+        }
     }
 
-    if (nBunch == 0 || nBunch > MAX_BUNCH_MESSAGES || vchData.size() > MAX_BUNCH_BYTES) {
-        LogPrintf("Error: Invalid message bunch received for bucket %d: %d, %d.\n", bktTime, nBunch, vchData.size());
+    if (nBunch == 0 || nBunch > num_asked || nBunch > MAX_BUNCH_MESSAGES || vchData.size() > MAX_BUNCH_BYTES) {
+        LogPrintf("Error: Invalid message bunch received for bucket %d: %d of %d asked, %d bytes.\n", bktTime, nBunch, num_asked, vchData.size());
         SmsgMisbehaving(pfrom, 20);
 
         {
             LOCK(cs_smsg);
-            // Release lock on bucket if it exists
+            // Release this peer's lock on the bucket, if it holds it
             auto itb = buckets.find(bktTime);
-            if (itb != buckets.end()) {
+            if (itb != buckets.end() && itb->second.nLockPeerId == pfrom->GetId()) {
                 itb->second.nLockCount = 0;
                 itb->second.nLockPeerId = -1;
             }
@@ -3396,8 +3418,10 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
             return SMSG_GENERAL_ERROR;
         }
 
-        itb->second.nLockCount  = 0; // This node has received data from peer, release lock
-        itb->second.nLockPeerId = -1;
+        if (itb->second.nLockPeerId == pfrom->GetId()) {
+            itb->second.nLockCount  = 0; // This node has received data from peer, release lock
+            itb->second.nLockPeerId = -1;
+        }
         itb->second.hashBucket(itb->first, now);
     } // cs_smsg
 
