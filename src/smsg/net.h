@@ -45,6 +45,8 @@ public:
     int m_version = 0;
     std::map<int64_t, PeerBucket> m_buckets GUARDED_BY(cs_smsg_net);
     std::map<int64_t, int64_t> m_buckets_last_shown;
+    //! Buckets this node sent the peer a smsgShow for, by bucket time: a smsgHave is only taken for one of these
+    std::map<int64_t, int64_t> m_show_requested GUARDED_BY(cs_smsg_net);
 
     void DecSmsgMisbehaving() {
         LOCK(cs_smsg_net);
