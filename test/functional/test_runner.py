@@ -467,6 +467,7 @@ INSIGHT_SCRIPTS = [
 
 PARTICL_SCRIPTS_TIMING = [
     'feature_part_smsg_timing.py',
+    'p2p_part_loose_header_timing.py',
 ]
 
 # Place EXTENDED_SCRIPTS first since it has the 3 longest running tests
