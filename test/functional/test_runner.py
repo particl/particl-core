@@ -376,6 +376,7 @@ PARTICL_SCRIPTS_EXT = [
     'rpc_part_tracefrozenoutputs.py',
     'feature_part_vote_extra.py',
     'p2p_part_badblock.py',
+    'p2p_part_peerheight.py',
 ]
 
 INSIGHT_SCRIPTS = [
