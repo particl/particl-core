@@ -447,6 +447,7 @@ PARTICL_SCRIPTS_EXT = [
     'wallet_part_unloadspent.py',
     'p2p_part_dos.py',
     'p2p_part_badblock.py',
+    'p2p_part_peerheight.py',
     'feature_part_smsgpaidfee_ext.py',
 ]
 
