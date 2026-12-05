@@ -498,6 +498,7 @@ const char *GetString(size_t errorCode)
         case SMSG_PURGED_MSG:                           return "Purged message";
         case SMSG_FUND_DATA_NOT_FOUND:                  return "Fund data not found";
         case SMSG_BATCH_NOT_INITIALISED:                return "Batch not initialised";
+        case SMSG_DUPLICATE_MSG:                        return "Duplicate message";
         default:
             return "Unknown error";
     }
@@ -3284,12 +3285,16 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
             SmsgMisbehaving(pfrom, 100);
             break;
         }
+        const uint8_t *pHeader = &vchData[n];
         const uint8_t *pPayload = &vchData[n + SMSG_HDR_LEN];
         if (vchData.size() - n < SMSG_HDR_LEN + smsg.nPayload) {
             LogPrintf("Error: Not enough data sent, n = %u, payload %u.\n", n, smsg.nPayload);
             SmsgMisbehaving(pfrom, 100);
             break;
         }
+        // Advanced here so a message that is refused or skipped below is not processed again
+        n += SMSG_HDR_LEN + smsg.nPayload;
+
         if (!smsg.IsPaidVersion() &&
             now - start_time > SMSG_BUCKET_LEN * 2) { // buckets should be fully matched after time
             if (smsg.timestamp < now - SMSG_BUCKET_LEN * 3) {
@@ -3321,7 +3326,8 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
             } else
             if (rv == SMSG_FUND_DATA_NOT_FOUND) { // Missing funding tx
                 peerLogic->Misbehaving(pfrom->GetId(), 1, "smsg-fundtx-missing");
-            } else {
+            } else
+            if (rv != SMSG_TIME_EXPIRED) { // A message can expire between a peer listing it and sending it
                 peerLogic->Misbehaving(pfrom->GetId(), 1, "smsg-format");
             }
             continue;
@@ -3330,18 +3336,20 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
         {
             LOCK(cs_smsg);
             // Store message, but don't hash bucket
-            if (Store(&vchData[n], &vchData[n + SMSG_HDR_LEN], smsg.nPayload, false) != 0) {
+            rv = Store(pHeader, pPayload, smsg.nPayload, false);
+            if (rv == SMSG_DUPLICATE_MSG || rv == SMSG_PURGED_MSG) {
+                continue;
+            }
+            if (rv != SMSG_NO_ERROR) {
                 // Message dropped
                 break;
             }
 
             bool received_msg{false};
-            if (ScanMessage(&vchData[n], &vchData[n + SMSG_HDR_LEN], smsg.nPayload, true, received_msg) != SMSG_NO_ERROR) {
+            if (ScanMessage(pHeader, pPayload, smsg.nPayload, true, received_msg) != SMSG_NO_ERROR) {
                 // ScanMessage failed
             }
         } // cs_smsg
-
-        n += SMSG_HDR_LEN + smsg.nPayload;
     }
 
     {
@@ -3493,7 +3501,7 @@ int CSMSG::Store(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayl
             LogPrintf("bucketTime: %d\n", bucketTime);
             LogPrintf("Message token: %s, nPayload %u\n", token.ToString(), nPayload);
         }
-        return SMSG_GENERAL_ERROR;
+        return SMSG_DUPLICATE_MSG;
     }
 
     std::string fileName = ToString(bucketTime) + "_01.dat";
