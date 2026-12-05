@@ -287,6 +287,15 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         ++it;
                     }
                 }
+                // A bucket past retention can't be listed, so its request can't be answered
+                const int64_t show_cutoff = now - SMSG_RETENTION;
+                for (auto it = pnode->smsgData.m_show_requested.begin(); it != pnode->smsgData.m_show_requested.end(); ) {
+                    if (it->first < show_cutoff) {
+                        it = pnode->smsgData.m_show_requested.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
             }
         }
 
@@ -1630,6 +1639,17 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             return SMSG_GENERAL_ERROR;
         }
 
+        {
+            LOCK(pfrom->smsgData.cs_smsg_net);
+            const auto it_asked = pfrom->smsgData.m_show_requested.find(time);
+            if (it_asked == pfrom->smsgData.m_show_requested.end()) {
+                LogPrint(BCLog::SMSG, "Peer %d sent bucket %d without being asked.\n", pfrom->GetId(), time);
+                SmsgMisbehaving(pfrom, 10);
+                return SMSG_GENERAL_ERROR;
+            }
+            pfrom->smsgData.m_show_requested.erase(it_asked);
+        }
+
         std::vector<uint8_t> vchDataOut;
 
         {
@@ -2004,6 +2024,7 @@ bool CSMSG::SendData(CNode *pto, bool fSendTrickle)
                     memput_int64_le(&vchData[sz], it->first);
                     nBucketsContestReq++;
                     m_show_requests[it->first] = now + 10;
+                    pto->smsgData.m_show_requested[it->first] = GetTime();
                 }
                 pto->smsgData.m_buckets.erase(it++);
                 continue;
