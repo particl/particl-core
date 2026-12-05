@@ -422,15 +422,15 @@ void ThreadSecureMsgPow(smsg::CSMSG *smsg_module)
             }
             uint8_t *pPayload = &smsgStored.vchMessage[SMSG_HDR_LEN];
 
-            const int64_t FUND_TXN_TIMEOUT = 3600 * 48;
             int64_t now = GetTime();
 
             if (smsg.IsPaidVersion()) {
                 if (smsg_module->CheckFundingTx(consensus_params, &smsg, pPayload) != SMSG_NO_ERROR) {
-                    if (smsg.timestamp > now + FUND_TXN_TIMEOUT) {
+                    // Kept while it can still be delivered, a slow funding txn may yet confirm
+                    if (now > smsg.timestamp + smsg.m_ttl) {
                         uint160 msgId;
                         smsg_module->HashMsg(smsg, pPayload, smsg.nPayload - 32, msgId);
-                        LogPrintf("%s: Funding txn timeout, dropping message %s\n", __func__, msgId.ToString());
+                        LogPrintf("%s: Message expired before its funding txn was accepted, dropping message %s\n", __func__, msgId.ToString());
                         LOCK(cs_smsgDB);
                         dbOutbox.EraseSmesg(chKey);
                     }
@@ -1501,6 +1501,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             if (time % SMSG_BUCKET_LEN) {
                 LogPrint(BCLog::SMSG, "Not a valid bucket time %d.\n", time);
                 SmsgMisbehaving(pfrom, 10);
+                continue;
             }
             if (time < now - SMSG_RETENTION) {
                 LogPrint(BCLog::SMSG, "Not interested in peer bucket %d, has expired.\n", time);
@@ -1793,7 +1794,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             std::set<SecMsgToken>::iterator it;
             SecMsgToken token;
             uint8_t *p = &vchData[8];
-            for (int i = 0; i < n; ++i) {
+            for (int i = 0; i < n; ++i, p += 16) {
                 token.timestamp = memget_int64_le(p);
                 memcpy(&token.sample, p + 8, 8);
 
@@ -1817,7 +1818,6 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
                     nBunch++;
                     vchBunch.insert(vchBunch.end(), vchOne.begin(), vchOne.end()); // append
                 }
-                p += 16;
             }
         } // cs_smsg
 
