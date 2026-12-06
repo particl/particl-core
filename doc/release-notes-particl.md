@@ -6,7 +6,7 @@ Next Major Version
 - Removed -lookuptorcontrolhost option
 
 
-27.2.7
+27.2.7.1
 ==============
 
 - validation: A block that fails validation no longer adds to the block index or marks an existing entry invalid
@@ -26,6 +26,9 @@ Next Major Version
   - smsggetinfo returns pending_scan, the number of received messages not yet scanned.
 - smsg: A queued paid message whose funding transaction is never accepted is dropped once the message expires.
 - smsg: Skip an invalid bucket time in smsgInv and advance past a failed message read in smsgWant.
+- smsg: Verifying a free message never requires more work than the sender hashed to.
+  - Just below the minimum difficulty, adding the tolerance to the compact target could carry into its exponent.
+- rpc: smsggetdifficulty uses its time argument.
 - New checkpoints.
 
 
