@@ -16,8 +16,6 @@
 #include <wallet/hdwallet.h>
 #endif
 
-#include <xxhash/xxhash.h>
-
 #include <boost/test/unit_test.hpp>
 
 struct SmsgTestingSetup : public TestingSetup {
