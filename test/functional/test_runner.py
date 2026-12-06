@@ -453,6 +453,7 @@ PARTICL_SCRIPTS_EXT = [
     'p2p_part_peerheight.py',
     'p2p_part_smsg.py',
     'feature_part_smsg_scan.py',
+    'feature_part_smsg_difficulty.py',
     'feature_part_smsgpaidfee_ext.py',
 ]
 
