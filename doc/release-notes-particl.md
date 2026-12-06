@@ -1,4 +1,30 @@
 
+23.2.13
+==============
+
+- validation: A block that fails validation no longer adds to the block index or marks an existing entry invalid
+  when the failure is in data the block hash does not commit to, or can pass later.
+  - A bad block signature is treated as a mutated block.
+  - A stake kernel is recorded as used only after its proof of stake is verified.
+- net: Drop in-flight block requests for a removed loose header.
+- net: An expired loose header is charged to the peer that sent it, and expired loose headers are removed in one pass over the block index.
+- net: Delayed blocks are limited to 16 per peer.
+- pos: Heights claimed by peers only hold back staking, anon transactions and the initial block download state
+  while the chain tip is old and new blocks are arriving.
+- smsg: A refused, duplicate or expired message no longer stops the rest of a received batch.
+- smsg: Message lists and batches are only accepted for buckets this node requested from that peer, up to the number requested.
+- smsg: Bucket locks are released when the peer holding them disconnects, and a peer's outstanding request count is returned when a lock ends.
+- smsg: A lock timeout no longer shortens a longer ignore, and a peer's requested ignore time is capped at twice -smsgbantime.
+- smsg: Received messages are decrypted on a separate thread from a pending file.
+  - smsggetinfo returns pending_scan, the number of received messages not yet scanned.
+- smsg: A queued paid message whose funding transaction is never accepted is dropped once the message expires.
+- smsg: Skip an invalid bucket time in smsgInv and advance past a failed message read in smsgWant.
+- smsg: Verifying a free message never requires more work than the sender hashed to.
+  - Just below the minimum difficulty, adding the tolerance to the compact target could carry into its exponent.
+- rpc: smsggetdifficulty uses its time argument.
+- New checkpoints.
+
+
 23.2.12
 ==============
 
