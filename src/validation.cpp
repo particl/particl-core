@@ -8109,7 +8109,19 @@ uint32_t GetSmsgDifficulty(ChainstateManager &chainman, uint64_t time, bool veri
                 coinstake->GetSmsgDifficulty(smsg_difficulty)) {
 
                 if (verify && smsg_difficulty != consensusParams.smsg_min_difficulty) {
-                    return smsg_difficulty + consensusParams.smsg_difficulty_max_delta;
+                    // Adding to the compact value can carry into the exponent or sign bit, giving a harder target than the sender hashed to
+                    uint32_t easiest = smsg_difficulty + consensusParams.smsg_difficulty_max_delta;
+                    arith_uint256 easiest_target;
+                    easiest_target.SetCompact(easiest);
+                    for (uint32_t compact : {smsg_difficulty, smsg_difficulty - consensusParams.smsg_difficulty_max_delta}) {
+                        arith_uint256 target;
+                        target.SetCompact(compact);
+                        if (target > easiest_target) {
+                            easiest = compact;
+                            easiest_target = target;
+                        }
+                    }
+                    return easiest;
                 }
                 return smsg_difficulty - consensusParams.smsg_difficulty_max_delta;
             }
