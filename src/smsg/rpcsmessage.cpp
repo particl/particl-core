@@ -2766,7 +2766,7 @@ static RPCHelpMan smsggetdifficulty()
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Time out of range");
         }
         if (chain_time_param > 0) {
-            chain_time = chain_time;
+            chain_time = chain_time_param;
         }
     }
 
