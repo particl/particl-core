@@ -5093,7 +5093,9 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
         msg_info->payload_version = payload_version;
     }
 
-    if (lenPlain > lenData) {
+    const bool is_compressed = compressed == 1 || (compressed == 2 && lenPlain > 128);
+    // Compressed data is usually shorter than its plaintext, so bound it by the largest message instead
+    if (lenPlain > (is_compressed ? SMSG_MAX_MSG_BYTES_PAID : lenData)) {
         return errorN(SMSG_GENERAL_ERROR, "%s: Bad lenPlain", __func__);
     }
 
@@ -5103,7 +5105,7 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
         return errorN(SMSG_ALLOCATE_FAILED, "%s: msg.vchMessage.resize %u threw: %s.", __func__, lenPlain + 1, e.what());
     }
 
-    if (compressed == 1 || (compressed == 2 && lenPlain > 128)) {
+    if (is_compressed) {
         // Decompress
         if (LZ4_decompress_safe((char*) pMsgData, (char*) &msg.vchMessage[0], lenData, lenPlain) != (int) lenPlain) {
             return errorN(SMSG_GENERAL_ERROR, "%s: Could not decompress message data.", __func__);
