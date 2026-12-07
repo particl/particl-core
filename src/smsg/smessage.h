@@ -509,7 +509,7 @@ public:
     int Decrypt(bool fTestOnly, const CKeyID &address, const SecureMessage &smsg, MessageData &msg);
 
     RecursiveMutex cs_smsg; // All except inbox and outbox
-    Mutex cs_smsg_enable; // Serialises Enable and Disable, never taken by the SMSG threads
+    RecursiveMutex cs_smsg_enable; // Serialises Enable and Disable (Start, under Enable, may call Disable), never taken by the SMSG threads
 
     SecMsgKeyStore keyStore;
     std::map<int64_t, SecMsgBucket> buckets;
