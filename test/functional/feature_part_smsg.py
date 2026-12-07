@@ -3,11 +3,15 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+import hashlib
+import hmac
 import json
+import struct
 import time
 
 from test_framework.test_particl import ParticlTestFramework
 from test_framework.authproxy import JSONRPCException
+from test_framework.util import assert_raises_rpc_error
 
 
 def is_hex(s):
@@ -321,6 +325,44 @@ class SmsgTest(ParticlTestFramework):
         assert (ro['expired_outbox'] == num_outbox)
         assert (ro['num_expired'] == num_outbox)
         assert (nodes[1].smsgoutbox('count')['num_messages'] == 0)
+
+        self.log.info('Test smsg version 2.2')
+        assert_raises_rpc_error(-8, 'free messages only', nodes[1].smsgsend, address1, address0, 'Paid', True, 1, False, {'smsg_version': '2.2'})
+        assert_raises_rpc_error(-8, 'Unknown smsg_version', nodes[1].smsgsend, address1, address0, 'Text', False, 1, False, {'smsg_version': '2.3'})
+
+        def inbox_message(node, msgid):
+            for m in node.smsginbox('all', '', {'updatestatus': False})['messages']:
+                if m['msgid'] == msgid:
+                    return m
+            return None
+
+        sent = {}
+        for smsg_version in ('2.1', '2.2'):
+            text = 'Version %s 1->0.' % smsg_version
+            ro = nodes[1].smsgsend(address1, address0, text, False, 1, False, {'smsg_version': smsg_version})
+            assert (ro['result'] == 'Sent.')
+            msgid = ro['msgid']
+            self.wait_until(lambda: inbox_message(nodes[0], msgid) is not None)
+            msg = inbox_message(nodes[0], msgid)
+            expect_version = '02' + smsg_version[2:].zfill(2)
+            assert (msg['version'] == expect_version)
+            assert (msg['text'] == text)
+            assert (msg['from'] == address1)
+            outbox = [m for m in nodes[1].smsgoutbox('all', '', {'updatestatus': False})['messages'] if m['msgid'] == msgid]
+            assert (len(outbox) == 1 and outbox[0]['version'] == expect_version and outbox[0]['text'] == text)
+            sent[smsg_version] = bytes.fromhex(nodes[0].smsg(msgid, {'export': True})['raw'])
+
+        def with_ttl(raw, ttl):
+            msg = raw[:19] + struct.pack('<I', ttl) + raw[23:]
+            checksum = hmac.new(msg[4:8] * 8, msg[4:], hashlib.sha256).digest()[:4]
+            return checksum + msg[4:]
+
+        # 2.1's mac doesn't cover the ttl, 2.2's does
+        raw = sent['2.1']
+        ro = nodes[0].smsgimport(with_ttl(raw, struct.unpack('<I', raw[19:23])[0] + 1).hex())
+        assert (inbox_message(nodes[0], ro['msgid']) is not None)
+        raw = sent['2.2']
+        assert_raises_rpc_error(-1, 'Message not received', nodes[0].smsgimport, with_ttl(raw, struct.unpack('<I', raw[19:23])[0] + 1).hex())
 
 
 if __name__ == '__main__':

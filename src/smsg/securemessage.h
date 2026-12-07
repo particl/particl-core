@@ -44,6 +44,12 @@ public:
         return version[0] == 3;
     }
 
+    //! 2.2: the signature also covers the version, timestamp and recipient, the mac every header field but the hash and nonce
+    bool IsBoundVersion() const
+    {
+        return version[0] == 2 && version[1] == 2;
+    }
+
     bool IsPurged() const
     {
         return version[0] == 0 && version[1] == 0;

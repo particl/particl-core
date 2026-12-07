@@ -975,6 +975,7 @@ static RPCHelpMan smsgsend()
                             {"fundmsg", RPCArg::Type::BOOL, RPCArg::Default{true}, "Fund paid message, if false message will be stashed for later funding."},
                             {"payload_format_version", RPCArg::Type::NUM, RPCArg::Default{(int)1}, "Set the format of the plaintext data which gets encrypted."},
                             {"compression", RPCArg::Type::NUM, RPCArg::Default{(int)2}, "Optionally compress plaintext data before encryption. 0: off, 1: LZ4, 2: LZ4 auto. Only takes effect if plaintext_format_version > 1."},
+                            {"smsg_version", RPCArg::Type::STR, RPCArg::Default{"2.1"}, "\"2.1\" or \"2.2\". 2.2 also signs the version, timestamp and recipient, and authenticates every header field but the proof of work. Free messages only; nodes without 2.2 can't read it."},
                             {"returnmsg",  RPCArg::Type::BOOL, RPCArg::Default{false}, "Return hex encoded smsg message."}
                         },
                     },
@@ -1057,6 +1058,7 @@ static RPCHelpMan smsgsend()
             {"payload_format_version",       UniValueType(UniValue::VNUM)},
             {"compression",                  UniValueType(UniValue::VNUM)},
             {"returnmsg",                    UniValueType(UniValue::VBOOL)},
+            {"smsg_version",                 UniValueType(UniValue::VSTR)},
         }, true, false);
         if (!options["fromfile"].isNull()) {
             send_opts.fFromFile = options["fromfile"].get_bool();
@@ -1091,6 +1093,19 @@ static RPCHelpMan smsgsend()
         if (!options["returnmsg"].isNull()) {
             return_msg = options["returnmsg"].get_bool();
         }
+        if (!options["smsg_version"].isNull()) {
+            const std::string smsg_version = options["smsg_version"].get_str();
+            if (smsg_version == "2.2") {
+                send_opts.bound_version = true;
+            } else
+            if (smsg_version != "2.1") {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown smsg_version, expected \"2.1\" or \"2.2\".");
+            }
+        }
+    }
+
+    if (send_opts.bound_version && fPaid) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "smsg_version 2.2 is for free messages only.");
     }
 
     if (send_opts.fFromFile && fDecodeHex) {
