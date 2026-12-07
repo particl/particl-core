@@ -73,7 +73,7 @@ public:
             m_misbehaving_time = now;
         } else {
             misbehaving = static_cast<uint16_t>(misbehaving - points);
-            m_misbehaving_time += points * bantime / 100;
+            m_misbehaving_time += (points * bantime + 99) / 100;
         }
     }
 
