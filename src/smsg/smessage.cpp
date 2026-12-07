@@ -1340,6 +1340,7 @@ void CSMSG::GetNodesStats(int node_id, UniValue &result)
         obj.pushKV("address", pnode->m_addr_name);
         obj.pushKV("version", pnode->smsgData.m_version);
         obj.pushKV("ignoreuntil", pnode->smsgData.ignoreUntil);
+        pnode->smsgData.DecayMisbehaving(GetTime(), m_bantime);
         obj.pushKV("misbehaving", (int) pnode->smsgData.misbehaving);
         obj.pushKV("numwantsent", (int) pnode->smsgData.m_num_want_sent);
         obj.pushKV("receivecounter", (int) pnode->smsgData.m_receive_counter);
@@ -3462,6 +3463,7 @@ int CSMSG::Remove(const SecMsgToken &token)
 int CSMSG::SmsgMisbehaving(CNode *pfrom, uint8_t n)
 {
     LOCK(pfrom->smsgData.cs_smsg_net);
+    pfrom->smsgData.DecayMisbehaving(GetTime(), m_bantime);
     pfrom->smsgData.misbehaving += n;
     LogPrintf("SmsgMisbehaving peer %d, %d.\n", pfrom->GetId(), pfrom->smsgData.misbehaving);
 
