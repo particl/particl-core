@@ -1542,7 +1542,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             return SMSG_GENERAL_ERROR;
         }
 
-        uint8_t *p = &vchData[4];
+        uint8_t *p = vchData.data() + 4;
         for (uint32_t i = 0; i < nInvBuckets; ++i) {
             int64_t time = memget_int64_le(p);
             uint32_t ncontent = memget_uint32_le(p+8);
@@ -1665,7 +1665,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
 
                 int64_t now = GetAdjustedTimeInt();
                 size_t nMessages = 0;
-                uint8_t *p = &vchDataOut[8];
+                uint8_t *p = vchDataOut.data() + 8;
                 for (it = tokenSet.begin(); it != tokenSet.end(); ++it) {
                     if (it->timestamp + it->ttl < now) {
                         continue;
@@ -1769,7 +1769,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             std::set<SecMsgToken> &tokenSet = bucket.setTokens;
             SecMsgToken token;
             SecMsgPurged purgedToken;
-            uint8_t *p = &vchData[8];
+            uint8_t *p = vchData.data() + 8;
 
             for (int i = 0; i < n; ++i, p += 16) {
                 token.timestamp = memget_int64_le(p);
@@ -1849,7 +1849,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             std::set<SecMsgToken> &tokenSet = itb->second.setTokens;
             std::set<SecMsgToken>::iterator it;
             SecMsgToken token;
-            uint8_t *p = &vchData[8];
+            uint8_t *p = vchData.data() + 8;
             for (int i = 0; i < n; ++i, p += 16) {
                 token.timestamp = memget_int64_le(p);
                 memcpy(&token.sample, p + 8, 8);
@@ -4468,7 +4468,7 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
             return errorN(SMSG_ALLOCATE_FAILED, "%s: vchPayload.resize %u threw: %s.", __func__, 9 + lenMsgData, e.what());
         }
 
-        memcpy(&vchPayload[9], pMsgData, lenMsgData);
+        memcpy(vchPayload.data() + 9, pMsgData, lenMsgData);
 
         vchPayload[0] = 250; // id as anonymous message
         // Next 4 bytes are unused - there to ensure encrypted payload always > 8 bytes
@@ -5106,7 +5106,7 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
         fFromAnonymous = true;
         lenData = vchPayload.size() - 9;
         lenPlain = memget_uint32_le(&vchPayload[5]);
-        pMsgData = &vchPayload[9];
+        pMsgData = vchPayload.data() + 9;
     } else
     if ((uint32_t)vchPayload[0] == 249) {
         payload_version = 2;
@@ -5145,12 +5145,12 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
 
     if (is_compressed) {
         // Decompress
-        if (LZ4_decompress_safe((char*) pMsgData, (char*) &msg.vchMessage[0], lenData, lenPlain) != (int) lenPlain) {
+        if (LZ4_decompress_safe((char*) pMsgData, (char*) msg.vchMessage.data(), lenData, lenPlain) != (int) lenPlain) {
             return errorN(SMSG_GENERAL_ERROR, "%s: Could not decompress message data.", __func__);
         }
-    } else {
+    } else if (lenPlain > 0) {
         // Plaintext
-        memcpy(&msg.vchMessage[0], pMsgData, lenPlain);
+        memcpy(msg.vchMessage.data(), pMsgData, lenPlain);
     }
 
     if (insert_null) {
