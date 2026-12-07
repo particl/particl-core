@@ -168,6 +168,29 @@ class SmsgMultiWalletTest(ParticlTestFramework):
         assert(len(ro['messages']) == 1)
         assert(ro['messages'][0]['text'] == msg)
 
+        self.log.info('Test a message for a locked wallet survives another wallet unlocking')
+        nodes[2].createwallet('wallet_3')
+        w3 = nodes[2].get_wallet_rpc('wallet_3')
+        w3.extkeyimportmaster(nodes[2].mnemonic('new')['master'])
+        w3.encryptwallet('qwerty345')
+        address3 = w3.getnewaddress()
+        nodes[2].smsgaddlocaladdress(address3)
+        nodes[1].smsgaddaddress(address3, w3.getaddressinfo(address3)['pubkey'])
+        w2.walletlock()
+
+        for addr_to, text in ((address3, 'test 5'), (address2_2, 'test 4')):
+            with nodes[2].assert_debug_log(['storing message to scan later'], timeout=20):
+                nodes[1].smsgsend(address1, addr_to, text)
+
+        def inbox_has(text):
+            return any(m.get('text') == text for m in nodes[2].smsginbox('all')['messages'])
+
+        w2.walletpassphrase('qwerty234', 30)
+        self.wait_until(lambda: inbox_has('test 4'))
+        assert not inbox_has('test 5')
+        w3.walletpassphrase('qwerty345', 30)
+        self.wait_until(lambda: inbox_has('test 5'))
+
         self.log.info('Done.')
 
 
