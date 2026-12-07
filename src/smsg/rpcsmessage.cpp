@@ -51,6 +51,47 @@ static void EnsureSMSGIsEnabled()
     }
 };
 
+static std::string ReplaceInvalidUTF8(const std::string &in)
+{
+    std::string out;
+    out.reserve(in.size());
+    size_t i = 0;
+    while (i < in.size()) {
+        const uint8_t c = in[i];
+        size_t len = 0;
+        uint8_t lo = 0x80, hi = 0xBF;
+        if (c < 0x80) {
+            len = 1;
+        } else
+        if (c >= 0xC2 && c <= 0xDF) {
+            len = 2;
+        } else
+        if (c >= 0xE0 && c <= 0xEF) {
+            len = 3;
+            if (c == 0xE0) lo = 0xA0;
+            if (c == 0xED) hi = 0x9F;
+        } else
+        if (c >= 0xF0 && c <= 0xF4) {
+            len = 4;
+            if (c == 0xF0) lo = 0x90;
+            if (c == 0xF4) hi = 0x8F;
+        }
+        bool valid = len > 0 && i + len <= in.size();
+        for (size_t k = 1; valid && k < len; ++k) {
+            const uint8_t cc = in[i + k];
+            valid = cc >= (k == 1 ? lo : 0x80) && cc <= (k == 1 ? hi : 0xBF);
+        }
+        if (!valid) {
+            out += "\xEF\xBF\xBD";
+            ++i;
+            continue;
+        }
+        out.append(in, i, len);
+        i += len;
+    }
+    return out;
+}
+
 inline std::string GetMessageText(const smsg::MessageData &msg)
 {
     std::string text;
@@ -61,7 +102,7 @@ inline std::string GetMessageText(const smsg::MessageData &msg)
     if (text.back() == '\0') {
         text.pop_back();
     }
-    return text;
+    return ReplaceInvalidUTF8(text);
 }
 
 static RPCHelpMan smsgenable()
