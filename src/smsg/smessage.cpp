@@ -4849,6 +4849,9 @@ int CSMSG::FundMsgs(std::vector<SecureMessage*> v_smsgs, std::string &sError, bo
         memcpy(&vData[1 + k * 24], msgId.begin(), 20);
         memput_uint32_le(&vData[21 + k * 24], msg_fee);
     }
+    if (total_msg_fees > std::numeric_limits<uint32_t>::max()) {
+        return errorN(SMSG_GENERAL_ERROR, sError, __func__, "Message fees %d exceed the funding data's 32 bits.", total_msg_fees);
+    }
 
     uint256 txfundId;
     CMutableTransaction txFund;
@@ -4862,7 +4865,6 @@ int CSMSG::FundMsgs(std::vector<SecureMessage*> v_smsgs, std::string &sError, bo
         coin_control->m_feerate = CFeeRate(consensusParams.smsg_fee_funding_tx_per_k);
         coin_control->fOverrideFeeRate = true;
         coin_control->m_extrafee = total_msg_fees;
-        assert(coin_control->m_extrafee <= std::numeric_limits<uint32_t>::max());
 
         std::vector<CTempRecipient> vec_send;
         CTransactionRecord rtx;
