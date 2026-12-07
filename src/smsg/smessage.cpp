@@ -2381,6 +2381,11 @@ bool CSMSG::ScanBuckets(bool scan_all)
     SecureMessage smsg;
     std::vector<uint8_t> vchData;
 
+    ScanKeys scan_keys;
+    GatherScanKeys(scan_keys);
+    const bool keys_locked = std::any_of(scan_keys.wallet_keys.begin(), scan_keys.wallet_keys.end(),
+        [](const ScanKey &scan_key) { return scan_key.locked; });
+
     fs::directory_iterator itend;
     for (fs::directory_iterator itd(m_smsg_storedir); itd != itend; ++itd) {
         if (!fs::is_regular_file(itd->status())) {
@@ -2423,7 +2428,10 @@ bool CSMSG::ScanBuckets(bool scan_all)
         }
 
         if (part::endsWith(fileName, "_wl.dat")) {
-            // ScanBuckets must be run with unlocked wallet (if any receiving keys are wallet keys), remove any redundant _wl files
+            // While a wallet is locked this scan appends its messages here (StoreUnscanned)
+            if (keys_locked) {
+                continue;
+            }
             LogPrint(BCLog::SMSG, "Removing wallet locked file: %s.\n", fileName);
             try { fs::remove(itd->path());
             } catch (const fs::filesystem_error &ex) {
