@@ -1687,7 +1687,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // ********************************************************* Step 7: load block chain
 
-    node.notifications = std::make_unique<KernelNotifications>(*Assert(node.shutdown), node.exit_status, *Assert(node.warnings));
+    // Loading can reconnect blocks through StoreFundingTx, which reads the chainman through m_node
+    smsgModule.m_node = &node;
+    node.notifications =std::make_unique<KernelNotifications>(*Assert(node.shutdown), node.exit_status, *Assert(node.warnings));
     ReadNotificationArgs(args, *node.notifications);
     particl::fSkipRangeproof = args.GetBoolArg("-skiprangeproofverify", false);
     ChainstateManager::Options chainman_opts{
@@ -2024,7 +2026,6 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // ********************************************************* Step 11.1: start secure messaging
 
-    smsgModule.m_node = &node;
     bool start_smsg_without_wallet = true;
     if (fParticlMode && gArgs.GetBoolArg("-smsg", true)) { // SMSG breaks functional tests with services flag, see version msg
 #ifdef ENABLE_WALLET
