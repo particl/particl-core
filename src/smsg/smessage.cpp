@@ -4883,7 +4883,10 @@ int CSMSG::FundMsgs(std::vector<SecureMessage*> v_smsgs, std::string &sError, bo
         if (fund_from == OUTPUT_STANDARD) {
             // Try confirmed inputs first
             coin_control->m_min_depth = 1;
+            const std::vector<CTempRecipient> vec_send_unfunded = vec_send;
             if (0 != pw->AddStandardInputs(wtx, rtx, vec_send, !fTestFee, nFeeRet, coin_control, sError)) {
+                // A failed attempt can leave its change output in vec_send
+                vec_send = vec_send_unfunded;
                 coin_control->m_min_depth = DEFAULT_MIN_DEPTH;
                 if (0 != pw->AddStandardInputs(wtx, rtx, vec_send, !fTestFee, nFeeRet, coin_control, sError)) {
                     return SMSG_FUND_FAILED;
