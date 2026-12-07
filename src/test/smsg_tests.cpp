@@ -154,21 +154,33 @@ BOOST_AUTO_TEST_CASE(smsg_test)
     }
 
     {
-        // Over 128 bytes, so the default payload format compresses it
+        // Over 128 bytes, so every case below compresses it
         std::string sLongMessage;
         for (int i = 0; i < 10; i++) {
             sLongMessage += sTestMessage;
         }
-        smsg::SecureMessage smsg;
-        smsg::MessageData msg;
-        smsg.m_ttl = 1 * smsg::SMSG_SECONDS_IN_DAY;
         CKeyID kFrom = keyOwn[0].GetPubKey().GetID();
         CKeyID kTo = keyRemote[0].GetPubKey().GetID();
-        BOOST_CHECK_MESSAGE(0 == (rv = smsgModule.Encrypt(smsg, kFrom, kTo, sLongMessage)), "SecureMsgEncrypt " << rv);
-        BOOST_CHECK(smsg.nPayload < sLongMessage.size());
-        BOOST_CHECK_MESSAGE(0 == (rv = smsgModule.Decrypt(false, kTo, smsg, msg)), "SecureMsgDecrypt " << rv);
-        BOOST_CHECK(msg.vchMessage.size()-1 == sLongMessage.size()
-            && 0 == memcmp(&msg.vchMessage[0], sLongMessage.data(), msg.vchMessage.size()-1));
+        struct CompressCase {
+            bool anon;
+            int payload_format_version;
+            int compression;
+        };
+        for (const auto &c : {CompressCase{false, 0, -1}, CompressCase{true, 0, -1}, CompressCase{false, 2, 1}, CompressCase{false, 2, 2}}) {
+            smsg::SecureMessage smsg;
+            smsg::MessageData msg;
+            smsg.m_ttl = 1 * smsg::SMSG_SECONDS_IN_DAY;
+            smsg::SendOptions opts;
+            opts.payload_format_version = c.payload_format_version;
+            opts.compression = c.compression;
+            BOOST_CHECK_MESSAGE(0 == (rv = smsgModule.Encrypt(smsg, c.anon ? idNull : kFrom, kTo, sLongMessage, opts)), "SecureMsgEncrypt " << rv);
+            BOOST_CHECK(smsg.nPayload < sLongMessage.size());
+            BOOST_CHECK_MESSAGE(0 == (rv = smsgModule.Decrypt(false, kTo, smsg, msg)), "SecureMsgDecrypt " << rv);
+            // Payload format 2 has no trailing null
+            const size_t len_null = c.payload_format_version < 2 ? 1 : 0;
+            BOOST_CHECK(msg.vchMessage.size() - len_null == sLongMessage.size()
+                && 0 == memcmp(&msg.vchMessage[0], sLongMessage.data(), sLongMessage.size()));
+        }
     }
 
     smsgModule.Shutdown();

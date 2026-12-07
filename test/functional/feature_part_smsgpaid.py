@@ -281,6 +281,16 @@ class SmsgPaidTest(ParticlTestFramework):
         assert (ro['wallet_keys'][n]['receive'] == '0')
         assert (ro['wallet_keys'][n]['anon'] == '0')
 
+        self.log.info('Test disablewallet')
+        assert ('SMSG' in self.dumpj(nodes[2].getnetworkinfo()['localservicesnames']))
+        assert_raises_rpc_error(-32601, 'Method not found', nodes[2].getwalletinfo)
+        for i in range(20):
+            if nodes[0].smsgbuckets('total')['total']['messages'] != nodes[2].smsgbuckets('total')['total']['messages']:
+                time.sleep(0.5)
+                continue
+            break
+        assert (nodes[0].smsgbuckets('total')['total']['messages'] == nodes[2].smsgbuckets('total')['total']['messages'])
+
         self.log.info('Test smsgpurge')
         ro = nodes[0].smsg(msgid, {'encoding':'hex'})
         assert (ro['msgid'] == msgid)
@@ -328,16 +338,6 @@ class SmsgPaidTest(ParticlTestFramework):
         for msg in ro['messages']:
             assert ('text' not in msg)
             assert ('hex' not in msg)
-
-        self.log.info('Test disablewallet')
-        assert ('SMSG' in self.dumpj(nodes[2].getnetworkinfo()['localservicesnames']))
-        assert_raises_rpc_error(-32601, 'Method not found', nodes[2].getwalletinfo)
-        for i in range(20):
-            if nodes[0].smsgbuckets('total')['total']['messages'] != nodes[2].smsgbuckets('total')['total']['messages']:
-                time.sleep(0.5)
-                continue
-            break
-        assert (nodes[0].smsgbuckets('total')['total']['messages'] == nodes[2].smsgbuckets('total')['total']['messages'])
 
         self.log.info('Test smsggetinfo and smsgsetwallet')
         ro = nodes[0].smsggetinfo()
