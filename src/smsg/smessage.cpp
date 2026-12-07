@@ -1744,12 +1744,15 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
 
             if (pfrom->smsgData.m_num_want_sent >= MAX_WANT_SENT) {
                 LogPrint(BCLog::SMSG, "Too many messages already requested from peer: %d, %d.\n", pfrom->GetId(), pfrom->smsgData.m_num_want_sent);
+                // A listing carries no bucket hash
+                pfrom->smsgData.m_buckets.emplace(time, PeerBucket(n, 0));
                 return SMSG_NO_ERROR;
             }
 
             SecMsgBucket &bucket = buckets[time];
             if (bucket.nLockCount > 0) {
                 LogPrint(BCLog::SMSG, "Bucket %d lock count %u, waiting for message data from peer %u.\n", time, bucket.nLockCount, bucket.nLockPeerId);
+                pfrom->smsgData.m_buckets.emplace(time, PeerBucket(n, 0));
                 return SMSG_GENERAL_ERROR;
             }
 
@@ -2076,7 +2079,8 @@ bool CSMSG::SendData(CNode *pto, bool fSendTrickle)
     if (buckets_to_process > 0) {
         LOCK2(cs_smsg, pto->smsgData.cs_smsg_net);
         for (auto it = pto->smsgData.m_buckets.begin(); it != pto->smsgData.m_buckets.end();) {
-            if (nBucketsContestReq >= SMSG_MAX_SHOW) {
+            // A listing from a peer at MAX_WANT_SENT would be dropped
+            if (nBucketsContestReq >= SMSG_MAX_SHOW || pto->smsgData.m_num_want_sent >= MAX_WANT_SENT) {
                  break;
             }
 
