@@ -3911,6 +3911,7 @@ int CSMSG::AdjustDifficulty(int64_t time)
     int64_t bucket_times[2] = {bucket_time, prev_bucket_time};
 
     int rv = 0;
+    LOCK(cs_smsg);
     for (auto bucket_time : bucket_times) {
         auto it = buckets.find(bucket_time);
         if (it != buckets.end()) {
