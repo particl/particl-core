@@ -459,6 +459,9 @@ public:
     int Remove(const SecMsgToken &token) EXCLUSIVE_LOCKS_REQUIRED(cs_smsg);
 
     int SmsgMisbehaving(CNode *pfrom, uint8_t n);
+    //! Ask the peer for the messages in its listing this node lacks, or keep the listing while the bucket is locked or too much is asked
+    int RequestListed(CNode *pfrom, int64_t time, std::vector<uint8_t> &vchData) EXCLUSIVE_LOCKS_REQUIRED(cs_smsg);
+    void KeepListing(CNode *pfrom, int64_t time, const std::vector<uint8_t> &vchData);
     int Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &vchData);
 
     int CheckPurged(const SecureMessage *psmsg, const uint8_t *pPayload);
