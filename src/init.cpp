@@ -1689,7 +1689,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
 
     // Loading can reconnect blocks through StoreFundingTx, which reads the chainman through m_node
     smsgModule.m_node = &node;
-    node.notifications =std::make_unique<KernelNotifications>(*Assert(node.shutdown), node.exit_status, *Assert(node.warnings));
+    node.notifications = std::make_unique<KernelNotifications>(*Assert(node.shutdown), node.exit_status, *Assert(node.warnings));
     ReadNotificationArgs(args, *node.notifications);
     particl::fSkipRangeproof = args.GetBoolArg("-skiprangeproofverify", false);
     ChainstateManager::Options chainman_opts{
