@@ -235,6 +235,24 @@ class SmsgSyncTest(ParticlTestFramework):
             self.wait_until(lambda: self.num_stored(nodes[0]) == 4 + len(answers))
         assert_equal(self.peer_state(nodes[0])['ignoreuntil'], 0)
 
+        self.log.info('A lock that times out while the peer is ignored costs no points')
+        bucket_time, (msg_e,) = self.make_messages(nodes[1], address1, 1)
+        self.restart_node(0, extra_args=self.extra_args[0])
+        peer = nodes[0].add_p2p_connection(SmsgPeer())
+        self.wait_until(lambda: len(nodes[0].smsgpeers()) == 1 and nodes[0].smsgpeers()[0]['version'] == SMSG_VERSION)
+        self.request(nodes[0], peer, bucket_time, [msg_e], [msg_e])
+        for i in range(5):
+            peer.send_smsg("smsgMsg", batch_data(bucket_time - BUCKET_LEN, [msg_e]))
+        self.wait_until(lambda: self.peer_state(nodes[0])['ignoreuntil'] > 0)
+        assert_equal(self.peer_state(nodes[0])['misbehaving'], 0)
+        peer.clear()
+        with nodes[0].assert_debug_log(expected_msgs=['Lock on bucket %d for peer' % bucket_time, 'is ignored, no penalty for the lock'],
+                                       unexpected_msgs=['This node will ignore peer'], timeout=150):
+            pass
+        peer.sync_with_ping()
+        assert_equal(self.peer_state(nodes[0])['misbehaving'], 0)
+        assert_equal(peer.received("smsgIgnore"), [])
+
 
 if __name__ == '__main__':
     SmsgSyncTest().main()

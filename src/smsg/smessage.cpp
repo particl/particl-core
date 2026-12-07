@@ -362,6 +362,14 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                     if (!ended.m_timed_out) {
                         break;
                     }
+                    {
+                        LOCK(pnode->smsgData.cs_smsg_net);
+                        // Its answers are dropped while it is ignored
+                        if (now < pnode->smsgData.ignoreUntil) {
+                            LogPrint(BCLog::SMSG, "Peer %d is ignored, no penalty for the lock.\n", nPeerId);
+                            break;
+                        }
+                    }
                     smsg_module->SmsgMisbehaving(pnode, 5);
                     LOCK(pnode->smsgData.cs_smsg_net);
                     // SmsgMisbehaving may just have set a longer ignore
