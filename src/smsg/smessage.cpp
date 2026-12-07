@@ -1041,16 +1041,19 @@ bool CSMSG::Start(std::shared_ptr<wallet::CWallet> pwalletIn, std::vector<std::s
     }
 
     if (LoadKeyStore() != 0) {
+        Disable();
         LogError("%s: LoadKeyStore failed.", __func__);
         return false;
     }
 
     if (secp256k1_context_smsg) {
+        Disable();
         LogError("%s: secp256k1_context_smsg already exists.", __func__);
         return false;
     }
 
     if (!(secp256k1_context_smsg = secp256k1_context_create(SECP256K1_CONTEXT_SIGN))) {
+        Disable();
         LogError("%s: secp256k1_context_create failed.", __func__);
         return false;
     }
