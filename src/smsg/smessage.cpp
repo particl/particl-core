@@ -1713,7 +1713,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
         }
         if (time > now + SMSG_TIME_LEEWAY) {
             LogPrint(BCLog::SMSG, "Not interested in peer %d bucket %d, in the future.\n", pfrom->GetId(), time);
-            peerLogic->Misbehaving(pfrom->GetId(), 1, "smsg-time");
+            SmsgMisbehaving(pfrom, 1);
             return SMSG_GENERAL_ERROR;
         }
         if (time % SMSG_BUCKET_LEN) {
@@ -3593,6 +3593,9 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
                 SmsgMisbehaving(pfrom, 1);
             } else
             if (rv == SMSG_PAID_TTL_TOO_SHORT) { // Older nodes accept and relay these
+                SmsgMisbehaving(pfrom, 1);
+            } else
+            if (rv == SMSG_TIME_IN_FUTURE) { // Either clock may be off
                 SmsgMisbehaving(pfrom, 1);
             } else
             if (rv != SMSG_TIME_EXPIRED) { // A message can expire between a peer listing it and sending it
