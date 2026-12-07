@@ -223,6 +223,18 @@ class SmsgSyncTest(ParticlTestFramework):
         self.wait_until(lambda: self.num_stored(nodes[0]) == 4)
         assert_equal(self.peer_state(nodes[0])['numwantsent'], 0)
 
+        self.log.info('Answers to the node\'s own requests are not counted against the peer\'s rate limit')
+        bucket_time, answers = self.make_messages(nodes[1], address1, 10)
+        self.restart_node(0, extra_args=self.extra_args[0] + ['-smsgmaxreceive=8'])
+        peer = nodes[0].add_p2p_connection(SmsgPeer())
+        self.wait_until(lambda: len(nodes[0].smsgpeers()) == 1 and nodes[0].smsgpeers()[0]['version'] == SMSG_VERSION)
+        with nodes[0].assert_debug_log(expected_msgs=[], unexpected_msgs=['exceeded rate limit']):
+            self.request(nodes[0], peer, bucket_time, answers, answers)
+            for raw in answers:
+                peer.send_smsg("smsgMsg", batch_data(bucket_time, [raw]))
+            self.wait_until(lambda: self.num_stored(nodes[0]) == 4 + len(answers))
+        assert_equal(self.peer_state(nodes[0])['ignoreuntil'], 0)
+
 
 if __name__ == '__main__':
     SmsgSyncTest().main()
