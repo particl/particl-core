@@ -966,7 +966,7 @@ static RPCHelpMan smsgsend()
                         {
                             {"fromfile", RPCArg::Type::BOOL, RPCArg::Default{false}, "Send file as message, path specified in \"message\"."},
                             {"decodehex", RPCArg::Type::BOOL, RPCArg::Default{false}, "Decode \"message\" from hex before sending."},
-                            {"submitmsg", RPCArg::Type::BOOL, RPCArg::Default{true}, "Submit smsg to network, if false POW is not set and hex encoded smsg returned."},
+                            {"submitmsg", RPCArg::Type::BOOL, RPCArg::Default{true}, "Submit smsg to network, if false POW is set for a free message and hex encoded smsg returned."},
                             {"savemsg", RPCArg::Type::BOOL, RPCArg::Default{true}, "Save smsg to outbox."},
                             {"ttl_is_seconds", RPCArg::Type::BOOL, RPCArg::Default{false}, "If true days_retention parameter is interpreted as seconds to live."},
                             {"fund_from_rct", RPCArg::Type::BOOL, RPCArg::Default{false}, "Fund message from anon balance."},
