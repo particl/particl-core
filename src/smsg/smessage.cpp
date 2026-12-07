@@ -2081,6 +2081,8 @@ bool CSMSG::SendData(CNode *pto, bool fSendTrickle)
     }
 
     int64_t now = GetTime();
+    // Peer ignore deadlines are in adjusted time
+    const int64_t adjusted_now = m_node->chainman->GetAdjustedTimeInt();
     {
         LOCK(pto->smsgData.cs_smsg_net);
 
@@ -2102,7 +2104,7 @@ bool CSMSG::SendData(CNode *pto, bool fSendTrickle)
         } else
         if (!pto->smsgData.fEnabled
             || now - pto->smsgData.lastSeen < SMSG_SEND_DELAY
-            || now < pto->smsgData.ignoreUntil) {
+            || adjusted_now < pto->smsgData.ignoreUntil) {
             return true;
         }
     }
@@ -2185,7 +2187,6 @@ bool CSMSG::SendData(CNode *pto, bool fSendTrickle)
 
     {
         LOCK2(cs_smsg, pto->smsgData.cs_smsg_net);
-        const int64_t adjusted_now = m_node->chainman->GetAdjustedTimeInt();
         auto &kept = pto->smsgData.m_kept_listings;
         for (auto it = kept.begin(); it != kept.end() && pto->smsgData.m_num_want_sent < MAX_WANT_SENT;) {
             const int64_t time = it->first;
