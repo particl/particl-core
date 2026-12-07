@@ -3461,7 +3461,7 @@ int CSMSG::SmsgMisbehaving(CNode *pfrom, uint8_t n)
     pfrom->smsgData.misbehaving += n;
     LogPrintf("SmsgMisbehaving peer %d, %d.\n", pfrom->GetId(), pfrom->smsgData.misbehaving);
 
-    if (pfrom->smsgData.misbehaving > 100) {
+    if (pfrom->smsgData.misbehaving >= 100) {
         pfrom->smsgData.misbehaving = 0;
         pfrom->smsgData.ignoreUntil = GetTime() + m_bantime;
         LogPrintf("Node is ignoring peer %d until %d.\n", pfrom->GetId(), pfrom->smsgData.ignoreUntil);
