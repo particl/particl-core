@@ -194,6 +194,15 @@ class SmsgTest(ParticlTestFramework):
         ro = nodes[1].smsgsend(address1, address0, msg, False, 1, False, sendoptions)
         assert (len(ro['msg']) == 472)
         assert ('Not Sent' in ro['result'])
+        assert (nodes[0].smsgimport(ro['msg'])['msgid'] == ro['msgid'])
+        assert (nodes[0].smsg(ro['msgid'])['text'] == msg)
+
+        msg_long = msg * 2  # Over 128 bytes, so compression 2 and payload format 1 compress it
+        for sendoptions in ({'submitmsg': False, 'savemsg': False, 'payload_format_version': 2, 'compression': 2},
+                            {'submitmsg': False, 'savemsg': False}):
+            ro = nodes[1].smsgsend(address1, address0, msg_long, False, 1, False, sendoptions)
+            assert (nodes[0].smsgimport(ro['msg'])['msgid'] == ro['msgid'])
+            assert (nodes[0].smsg(ro['msgid'])['text'] == msg_long)
 
         self.log.info("Test remote address management")
         addresses_1 = nodes[1].smsgaddresses()
