@@ -1583,7 +1583,6 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
 
                 if (it_lb != buckets.end() && it_lb->second.nLockCount > 0) {
                     LogPrint(BCLog::SMSG, "Bucket is locked %u, waiting for peer %u to send data.\n", it_lb->second.nLockCount, it_lb->second.nLockPeerId);
-                    continue;
                 }
 
                 // If this node has more than the peer node, peer node will pull from this
