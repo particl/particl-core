@@ -1108,12 +1108,16 @@ bool CSMSG::Shutdown()
     LogPrintf("Stopping secure messaging.\n");
     bool was_enabled = fSecMsgEnabled;
 
-    if (was_enabled && WriteIni() != 0) {
-        LogPrintf("Failed to save smsg.ini\n");
+    {
+        LOCK(cs_smsg);
+        if (was_enabled && WriteIni() != 0) {
+            LogPrintf("Failed to save smsg.ini\n");
+        }
     }
 
     fSecMsgEnabled = false;
 
+    // cs_smsg must not be held while joining, the threads take it
     m_thread_interrupt();
     if (thread_smsg.joinable()) {
         thread_smsg.join();
@@ -1125,6 +1129,7 @@ bool CSMSG::Shutdown()
         thread_smsg_scan.join();
     }
 
+    LOCK(cs_smsg);
     Finalise();
     keyStore.Clear();
 
@@ -1149,6 +1154,7 @@ bool CSMSG::Shutdown()
   */
 bool CSMSG::Enable(std::shared_ptr<wallet::CWallet> pactive_wallet, std::vector<std::shared_ptr<wallet::CWallet>> &vpwallets)
 {
+    LOCK(cs_smsg_enable);
     if (fSecMsgEnabled) {
         LogPrintf("SecureMsgEnable: secure messaging is already enabled.\n");
         return false;
@@ -1187,16 +1193,17 @@ bool CSMSG::Enable(std::shared_ptr<wallet::CWallet> pactive_wallet, std::vector<
   */
 bool CSMSG::Disable()
 {
+    LOCK(cs_smsg_enable);
     if (!fSecMsgEnabled) {
         return error("%s: Secure messaging is already disabled.", __func__);
     }
 
+    if (!Shutdown()) {
+        return error("%s: SecureMsgShutdown failed.\n", __func__);
+    }
+
     {
         LOCK(cs_smsg);
-
-        if (!Shutdown()) {
-            return error("%s: SecureMsgShutdown failed.\n", __func__);
-        }
 
         // Clear buckets
         std::map<int64_t, SecMsgBucket>::iterator it;
