@@ -4403,8 +4403,9 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
     uint32_t lenMsg = message.size();
 
     bool lz4_compression = false;
-    if (opts.payload_format_version < 2 && lenMsg > 128) {
-        lz4_compression = true;
+    if (fSendAnonymous || opts.payload_format_version < 2) {
+        // No compression flag in this header, the receiver decides by length
+        lz4_compression = lenMsg > 128;
     } else
     if (opts.compression == 1) {
         lz4_compression = true;
