@@ -3649,7 +3649,7 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
 int CSMSG::CheckPurged(const SecureMessage *psmsg, const uint8_t *pPayload)
 {
     int64_t ts = psmsg->timestamp; // ubsan
-    if (setPurgedTimestamps.find(ts) != setPurgedTimestamps.end()) {
+    if (setPurgedTimestamps.find(ts) == setPurgedTimestamps.end()) {
         return SMSG_NO_ERROR;
     }
 
