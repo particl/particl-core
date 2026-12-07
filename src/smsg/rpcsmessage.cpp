@@ -1512,6 +1512,8 @@ static RPCHelpMan smsginbox()
                 },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
+    // smsgdisable frees what Decrypt uses, so it waits for this
+    LOCK(smsgModule.cs_smsg_enable);
     EnsureSMSGIsEnabled();
 
     RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VSTR, UniValue::VOBJ}, true);
@@ -1785,6 +1787,8 @@ static RPCHelpMan smsgoutbox()
                 },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
+    // smsgdisable frees what Decrypt uses, so it waits for this
+    LOCK(smsgModule.cs_smsg_enable);
     EnsureSMSGIsEnabled();
 
     RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VSTR}, true);
@@ -2121,6 +2125,8 @@ static RPCHelpMan smsgview()
                 },
         [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
 {
+    // smsgdisable frees what Decrypt uses, so it waits for this
+    LOCK(smsgModule.cs_smsg_enable);
     EnsureSMSGIsEnabled();
 
 #ifdef ENABLE_WALLET
@@ -2261,18 +2267,16 @@ static RPCHelpMan smsgview()
     {
         // Decrypt and LookupLabel take wallet locks, so each prefix is read under cs_smsgDB and handled without it
         WAIT_LOCK(smsg::cs_smsgDB, db_lock);
-        smsg::SecMsgDB dbMsg;
-        if (!dbMsg.Open("cr")) {
-            throw JSONRPCError(RPC_INTERNAL_ERROR, "Could not open DB");
-        }
 
         std::vector<std::string>::iterator itp;
         std::vector<CKeyID>::iterator its;
         for (itp = vPrefixes.begin(); itp < vPrefixes.end(); ++itp) {
             bool fInbox = *itp == smsg::DBK_INBOX;
 
-            dbMsg.TxnBegin();
-
+            smsg::SecMsgDB dbMsg;
+            if (!dbMsg.Open("cr")) {
+                throw JSONRPCError(RPC_INTERNAL_ERROR, "Could not open DB");
+            }
             leveldb::Iterator *it = dbMsg.pdb->NewIterator(leveldb::ReadOptions());
             smsg::SecMsgStored stored;
             smsg::MessageData msg;
@@ -2373,7 +2377,6 @@ static RPCHelpMan smsgview()
                 }
             }
 
-            dbMsg.TxnCommit();
         }
     } // cs_smsgDB
 
