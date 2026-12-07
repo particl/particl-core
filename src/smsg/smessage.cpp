@@ -4732,7 +4732,9 @@ int CSMSG::Send(CKeyID &addressFrom, CKeyID &addressTo, std::string &message,
 
         SecureMessage smsgForOutbox(fPaid, nRetention);
         smsgForOutbox.timestamp = smsg.timestamp;
-        if ((rv = Encrypt(smsgForOutbox, addressFrom, addressOutbox, sData, opts)) != 0) {
+        SendOptions opts_outbox = opts;
+        opts_outbox.pkTo = CPubKey();
+        if ((rv = Encrypt(smsgForOutbox, addressFrom, addressOutbox, sData, opts_outbox)) != 0) {
             LogPrintf("%s: Encrypt for outbox failed, %d.\n", __func__, rv);
         } else {
             if (fPaid) {
