@@ -4878,7 +4878,6 @@ int CSMSG::FundMsgs(std::vector<SecureMessage*> v_smsgs, std::string &sError, bo
                 if (0 != pw->AddStandardInputs(wtx, rtx, vec_send, !fTestFee, nFeeRet, coin_control, sError)) {
                     return SMSG_FUND_FAILED;
                 }
-                return SMSG_FUND_FAILED;
             }
         } else
         if (fund_from == OUTPUT_RINGCT) {
