@@ -31,6 +31,7 @@ Notes:
 #include <chain.h>
 #include <common/args.h>
 #include <consensus/validation.h>
+#include <crypto/common.h>
 #include <crypto/hmac_sha256.h>
 #include <crypto/sha512.h>
 #include <dbwrapper.h>
@@ -1441,6 +1442,59 @@ void CSMSG::ShowFundingTxns(UniValue &result)
 /** Called from ProcessMessage
   * Runs in ThreadMessageHandler2
   */
+//! An smsgHave or smsgMsg for a bucket this node asked the peer for in a smsgShow or smsgWant, read without consuming the payload
+static bool IsRequestedAnswer(const SecMsgNode &peer, const std::string &command, Span<const unsigned char> raw) EXCLUSIVE_LOCKS_REQUIRED(peer.cs_smsg_net)
+{
+    size_t offset;
+    if (command == SMSGMsgType::HAVE) {
+        offset = 0;
+    } else
+    if (command == SMSGMsgType::MSG) {
+        offset = 4;
+    } else {
+        return false;
+    }
+    // Only a payload that deserializes as one byte vector: a canonical CompactSize length covering the rest
+    if (raw.empty()) {
+        return false;
+    }
+    size_t header = 1;
+    uint64_t length = raw[0];
+    uint64_t min_length = 0;
+    if (raw[0] == 253) {
+        header = 3;
+        min_length = 253;
+    } else
+    if (raw[0] == 254) {
+        header = 5;
+        min_length = 0x10000;
+    } else
+    if (raw[0] == 255) {
+        header = 9;
+        min_length = 0x100000000;
+    }
+    if (raw.size() < header) {
+        return false;
+    }
+    if (header == 3) {
+        length = ReadLE16(raw.data() + 1);
+    } else
+    if (header == 5) {
+        length = ReadLE32(raw.data() + 1);
+    } else
+    if (header == 9) {
+        length = ReadLE64(raw.data() + 1);
+    }
+    if (length < min_length || length != raw.size() - header || length < offset + 8) {
+        return false;
+    }
+    const int64_t bucket_time = static_cast<int64_t>(ReadLE64(raw.data() + header + offset));
+    if (command == SMSGMsgType::HAVE) {
+        return peer.m_show_requested.count(bucket_time) > 0;
+    }
+    return peer.m_want_requested.count(bucket_time) > 0;
+}
+
 int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &strCommand, DataStream &vRecv)
 {
     /*
@@ -1498,7 +1552,9 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
     {
         LOCK(pfrom->smsgData.cs_smsg_net);
 
-        if (pfrom->smsgData.m_receive_counter < m_smsg_max_receive_count) {
+        // Answers to this node's own requests are not the peer's traffic
+        const bool requested_answer = IsRequestedAnswer(pfrom->smsgData, strCommand, MakeUCharSpan(vRecv));
+        if (!requested_answer && pfrom->smsgData.m_receive_counter < m_smsg_max_receive_count) {
             pfrom->smsgData.m_receive_counter++;
         }
 
@@ -1507,7 +1563,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             return SMSG_GENERAL_ERROR;
         }
 
-        if (pfrom->smsgData.m_receive_counter >= m_smsg_max_receive_count) {
+        if (!requested_answer && pfrom->smsgData.m_receive_counter >= m_smsg_max_receive_count) {
             LogPrintf("Peer %d exceeded rate limit.\n", pfrom->GetId());
             pfrom->smsgData.m_ignored_counter += 1;
             // Try ignore peer for short periods before banning from smsg
