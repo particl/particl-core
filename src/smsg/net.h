@@ -38,6 +38,7 @@ public:
     int64_t lastMatched = 0;
     int64_t ignoreUntil = 0;
     uint16_t misbehaving = 0;
+    int64_t m_misbehaving_time = 0;
     uint16_t m_num_want_sent = 0;
     uint16_t m_receive_counter = 0;
     uint16_t m_ignored_counter = 0;
@@ -54,6 +55,26 @@ public:
     void ReturnWanted(uint32_t n) {
         LOCK(cs_smsg_net);
         m_num_want_sent = n < m_num_want_sent ? m_num_want_sent - n : 0;
+    }
+
+    //! 100 points wear off over one bantime
+    void DecayMisbehaving(int64_t now, int64_t bantime) {
+        LOCK(cs_smsg_net);
+        if (misbehaving == 0 || bantime <= 0) {
+            m_misbehaving_time = now;
+            return;
+        }
+        const int64_t points = (now - m_misbehaving_time) * 100 / bantime;
+        if (points < 1) {
+            return;
+        }
+        if (points >= misbehaving) {
+            misbehaving = 0;
+            m_misbehaving_time = now;
+        } else {
+            misbehaving = static_cast<uint16_t>(misbehaving - points);
+            m_misbehaving_time += points * bantime / 100;
+        }
     }
 
     void DecSmsgMisbehaving() {
