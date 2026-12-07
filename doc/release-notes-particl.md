@@ -36,6 +36,14 @@ Next Major Version
 - smsg: smsgdisable no longer holds the SMSG lock while it stops the SMSG threads, and smsgenable and smsgdisable no longer overlap.
 - smsg: A missing funding record costs the peer 1 SMSG misbehaviour point per message instead of a core misbehaviour point.
 - smsg: A peer is ignored once its SMSG misbehaviour score reaches 100, and the score decays by 100 points over one -smsgbantime.
+- smsg: A purged message is no longer stored again when a peer sends it.
+- smsg: Fix a data race between the staker's SMSG difficulty vote and the message buckets.
+- smsg: smsgsend refuses a free message with a time to live over 14 days.
+- smsg: smsgscanbuckets keeps the messages received while a wallet was locked when a wallet holding receiving keys is still locked.
+- smsg: Funding a paid message falls back to unconfirmed inputs when confirmed inputs are not enough.
+- smsg: A message or bucket dated in the future costs the peer 1 SMSG misbehaviour point instead of a core misbehaviour point.
+- rpc: smsgimport no longer aborts the node on a message whose payload size does not match its header.
+- rpc: smsgfund and smsgsend return an error instead of aborting the node when the total message fees exceed 32 bits.
 - New checkpoints.
 
 
