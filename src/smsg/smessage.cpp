@@ -693,6 +693,10 @@ int CSMSG::BuildBucketSet()
                     break;
                 }
                 smsg.set(header_buffer);
+                if (smsg.nPayload > SMSG_MAX_MSG_WORST_PAID) {
+                    LogPrintf("Invalid payload size %u in %s, ignoring the rest of the file.\n", smsg.nPayload, fileName);
+                    break;
+                }
                 token.timestamp = smsg.timestamp;
                 token.ttl = smsg.IsPurged() ? 0  // Purged message header
                     : smsg.m_ttl;
@@ -3388,6 +3392,10 @@ int CSMSG::Retrieve(const SecMsgToken &token, std::vector<uint8_t> &vchData)
         return errorN(SMSG_GENERAL_ERROR, "%s - read header failed, strerror: %s.", __func__, strerror(errno));
     }
     SecureMessage smsg(vchData.data());
+    if (smsg.nPayload > SMSG_MAX_MSG_WORST_PAID) {
+        fclose(fp);
+        return errorN(SMSG_GENERAL_ERROR, "%s - Invalid payload size %u.", __func__, smsg.nPayload);
+    }
 
     try {vchData.resize(SMSG_HDR_LEN + smsg.nPayload);} catch (std::exception &e) {
         fclose(fp);
@@ -3804,13 +3812,20 @@ int CSMSG::Store(const uint8_t *pHeader, const uint8_t *pPayload, uint32_t nPayl
     }
 
     ofs = ftell(fp);
-    if (fwrite(pHeader,  sizeof(uint8_t), SMSG_HDR_LEN, fp) != (size_t)SMSG_HDR_LEN
-        || fwrite(pPayload, sizeof(uint8_t), nPayload, fp) != nPayload) {
-        fclose(fp);
-        return errorN(SMSG_GENERAL_ERROR, "fwrite failed: %s.", strerror(errno));
+    bool written = fwrite(pHeader,  sizeof(uint8_t), SMSG_HDR_LEN, fp) == (size_t)SMSG_HDR_LEN
+        && fwrite(pPayload, sizeof(uint8_t), nPayload, fp) == nPayload;
+    if (fclose(fp) != 0) {
+        written = false;
     }
-
-    fclose(fp);
+    if (!written) {
+        const std::string error = strerror(errno);
+        // The bucket file is read record by record, a partial record would misplace every later one
+        if (ofs >= 0) {
+            std::error_code ec;
+            fs::resize_file(fullpath, ofs, ec);
+        }
+        return errorN(SMSG_GENERAL_ERROR, "fwrite failed: %s.", error);
+    }
 
     token.offset = ofs;
     tokenSet.insert(token);
