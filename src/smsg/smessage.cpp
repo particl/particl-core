@@ -3576,7 +3576,7 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
                 peerLogic->Misbehaving(pfrom->GetId(), 10, "smsg-fundtx");
             } else
             if (rv == SMSG_FUND_DATA_NOT_FOUND) { // Missing funding tx
-                peerLogic->Misbehaving(pfrom->GetId(), 1, "smsg-fundtx-missing");
+                SmsgMisbehaving(pfrom, 1);
             } else
             if (rv == SMSG_PAID_TTL_TOO_SHORT) { // Older nodes accept and relay these
                 SmsgMisbehaving(pfrom, 1);
