@@ -2626,7 +2626,6 @@ static RPCHelpMan smsgimport()
     }
 
     smsg::SecureMessage smsg(vsmsg.data());
-    smsg.pPayload = vsmsg.data() + smsg::SMSG_HDR_LEN;
     if (smsg.nPayload < smsg::SMSG_MIN_CIPERTEXT_SIZE) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Smsg payload size too low");
     }
@@ -2636,6 +2635,7 @@ static RPCHelpMan smsgimport()
     if (smsg.nPayload != vsmsg.size() - smsg::SMSG_HDR_LEN) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Mismatched smsg payload size");
     }
+    smsg.pPayload = vsmsg.data() + smsg::SMSG_HDR_LEN;
 
     UniValue result(UniValue::VOBJ);
     std::string str_error;
