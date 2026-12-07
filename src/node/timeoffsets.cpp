@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <common/args.h>
 #include <logging.h>
 #include <node/timeoffsets.h>
 #include <node/warnings.h>
@@ -19,15 +20,9 @@
 
 using namespace std::chrono_literals;
 
-static const int64_t DEFAULT_MAX_TIME_ADJUSTMENT = 70 * 60;
-
 void TimeOffsets::Add(std::chrono::seconds offset)
 {
     LOCK(m_mutex);
-
-    if (Ticks<std::chrono::seconds>(offset) > DEFAULT_MAX_TIME_ADJUSTMENT) {
-        offset = std::chrono::seconds(DEFAULT_MAX_TIME_ADJUSTMENT);
-    }
 
     if (m_offsets.size() >= MAX_SIZE) {
         m_offsets.pop_front();
@@ -38,12 +33,15 @@ void TimeOffsets::Add(std::chrono::seconds offset)
              Ticks<std::chrono::seconds>(offset), m_offsets.size());
 
     // m_time_offset = Median(); Can't lock m_mutex twice.
-    if (m_offsets.size() < 5) {
-        m_time_offset = std::chrono::seconds(0);
-    } else {
+    m_time_offset = std::chrono::seconds(0);
+    if (m_offsets.size() >= 5) {
         auto sorted_copy = m_offsets;
         std::sort(sorted_copy.begin(), sorted_copy.end());
-        m_time_offset = sorted_copy[sorted_copy.size() / 2];
+        const int64_t median = Ticks<std::chrono::seconds>(sorted_copy[sorted_copy.size() / 2]);
+        const int64_t max_adjustment = std::max<int64_t>(0, gArgs.GetIntArg("-maxtimeadjustment", DEFAULT_MAX_TIME_ADJUSTMENT));
+        if (median >= -max_adjustment && median <= max_adjustment) {
+            m_time_offset = std::chrono::seconds(median);
+        }
     }
 }
 

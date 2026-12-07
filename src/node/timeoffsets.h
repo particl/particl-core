@@ -9,7 +9,10 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
+
+static const int64_t DEFAULT_MAX_TIME_ADJUSTMENT = 70 * 60;
 
 namespace node {
 class Warnings;
