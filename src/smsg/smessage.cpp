@@ -1094,8 +1094,8 @@ bool CSMSG::Start(std::shared_ptr<wallet::CWallet> pwalletIn, std::vector<std::s
 
 void CSMSG::Finalise()
 {
+    LOCK(cs_smsgDB);
     if (smsgDB) {
-        LOCK(cs_smsgDB);
         delete smsgDB;
         smsgDB = nullptr;
     }
