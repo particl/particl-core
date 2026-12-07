@@ -4615,7 +4615,7 @@ int CSMSG::Send(CKeyID &addressFrom, CKeyID &addressTo, std::string &message,
             fSendAnonymous ? "anon" : EncodeDestination(PKHash(addressFrom)), EncodeDestination(PKHash(addressTo)));
     }
 
-    if (nRetention < SMSG_MIN_TTL || nRetention > SMSG_MAX_PAID_TTL) {
+    if (nRetention < SMSG_MIN_TTL || nRetention > (fPaid ? SMSG_MAX_PAID_TTL : SMSG_MAX_FREE_TTL)) {
         return errorN(SMSG_GENERAL_ERROR, sError, __func__, "TTL out of range %d.\n", nRetention);
     }
 
