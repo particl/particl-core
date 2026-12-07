@@ -509,6 +509,7 @@ public:
 
     RecursiveMutex cs_smsg; // All except inbox and outbox
     RecursiveMutex cs_smsg_enable; // Serialises Enable and Disable (Start, under Enable, may call Disable), never taken by the SMSG threads
+    Mutex cs_wallet_unlocked; // Serialises WalletUnlocked, which scans its moved-aside files without cs_smsg
 
     SecMsgKeyStore keyStore;
     std::map<int64_t, SecMsgBucket> buckets;

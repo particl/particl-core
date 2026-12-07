@@ -989,7 +989,9 @@ bool CHDWallet::EncryptWallet(const SecureString &strWalletPassphrase)
 
         if (!Lock())
             WalletLogPrintf("%s: ERROR: Lock wallet failed!\n", __func__);
-        if (!Unlock(strWalletPassphrase))
+        // Not Unlock: cs_wallet is held here and smsg's WalletUnlocked takes locks ordered before it
+        bool fWasUnlocked{false};
+        if (!UnlockKeys(strWalletPassphrase, fWasUnlocked))
             WalletLogPrintf("%s: ERROR: Unlock wallet failed!\n", __func__);
         if (!Lock())
             WalletLogPrintf("%s: ERROR: Lock wallet failed!\n", __func__);
@@ -1028,13 +1030,29 @@ bool CHDWallet::Lock()
 
 bool CHDWallet::Unlock(const SecureString &strWalletPassphrase)
 {
+    bool fWasUnlocked{false};
+    if (!UnlockKeys(strWalletPassphrase, fWasUnlocked)) {
+        return false;
+    }
+    if (fWasUnlocked) {
+        return true;
+    }
+    smsgModule.WalletUnlocked(this);
+
+    WakeThreadStakeMiner(this);
+
+    return true;
+}
+
+bool CHDWallet::UnlockKeys(const SecureString &strWalletPassphrase, bool &fWasUnlocked)
+{
     LogPrint(BCLog::HDWALLET, "%s %s\n", GetDisplayName(), __func__);
 
     if (!IsCrypted()) {
         return werror("%s: Wallet is not encrypted.\n", __func__);
     }
 
-    bool fWasUnlocked = false;
+    fWasUnlocked = false;
     CKeyingMaterial vMasterKeyOld;
     if (!IsLocked()) {
         LogPrint(BCLog::HDWALLET, "%s %s: Wallet is already unlocked.\n", GetDisplayName(), __func__);
@@ -1082,9 +1100,6 @@ bool CHDWallet::Unlock(const SecureString &strWalletPassphrase)
         ProcessLockedStealthOutputs();
         ProcessLockedBlindedOutputs();
     }
-    smsgModule.WalletUnlocked(this);
-
-    WakeThreadStakeMiner(this);
 
     return true;
 };
