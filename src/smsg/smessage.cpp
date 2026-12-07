@@ -4648,6 +4648,10 @@ int CSMSG::Send(CKeyID &addressFrom, CKeyID &addressTo, std::string &message,
 
     std::string &sData = opts.fFromFile ? sFromFile : message;
 
+    if (sData.empty()) {
+        sError = "Message is empty";
+        return errorN(SMSG_GENERAL_ERROR, "%s: %s.", __func__, sError);
+    }
     if (fPaid) {
         if (sData.size() > SMSG_MAX_MSG_BYTES_PAID) {
             sError = strprintf("Message is too long, %d > %d", sData.size(), SMSG_MAX_MSG_BYTES_PAID);
