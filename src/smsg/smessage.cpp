@@ -315,7 +315,7 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
             LOCK(smsg_module->m_node->connman->m_nodes_mutex);
             for (auto *pnode : smsg_module->m_node->connman->m_nodes) {
                 LOCK(pnode->smsgData.cs_smsg_net);
-                int64_t cutoffTime = now - SMSG_SECONDS_IN_DAY;
+                int64_t cutoffTime = now - SMSG_RETENTION;
                 for (auto it = pnode->smsgData.m_buckets_last_shown.begin(); it != pnode->smsgData.m_buckets_last_shown.end(); ) {
                     if (it->first < cutoffTime) {
                         it = pnode->smsgData.m_buckets_last_shown.erase(it);
