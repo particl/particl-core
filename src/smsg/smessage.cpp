@@ -578,6 +578,7 @@ const char *GetString(size_t errorCode)
         case SMSG_FUND_DATA_NOT_FOUND:                  return "Fund data not found";
         case SMSG_BATCH_NOT_INITIALISED:                return "Batch not initialised";
         case SMSG_DUPLICATE_MSG:                        return "Duplicate message";
+        case SMSG_PAID_TTL_TOO_SHORT:                   return "Paid message time to live too short";
         default:
             return "Unknown error";
     }
@@ -3571,6 +3572,9 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
             if (rv == SMSG_FUND_DATA_NOT_FOUND) { // Missing funding tx
                 peerLogic->MisbehavingById(pfrom->GetId(), 1, "smsg-fundtx-missing");
             } else
+            if (rv == SMSG_PAID_TTL_TOO_SHORT) { // Older nodes accept and relay these
+                SmsgMisbehaving(pfrom, 1);
+            } else
             if (rv != SMSG_TIME_EXPIRED) { // A message can expire between a peer listing it and sending it
                 peerLogic->MisbehavingById(pfrom->GetId(), 1, "smsg-format");
             }
@@ -4193,7 +4197,12 @@ int CSMSG::Validate(const SecureMessage *psmsg, const uint8_t *pPayload, uint32_
             LogPrintf("%s: Paid SMSG not yet active on mainnet.\n", __func__);
             return SMSG_GENERAL_ERROR;
         }
-        if (ttl < SMSG_MIN_TTL || ttl > SMSG_MAX_PAID_TTL) {
+        // FundMsgs charges whole days, so a paid lifetime under a day would cost no fee
+        if (ttl < SMSG_SECONDS_IN_DAY) {
+            LogPrint(BCLog::SMSG, "TTL out of range %d.\n", ttl);
+            return SMSG_PAID_TTL_TOO_SHORT;
+        }
+        if (ttl > SMSG_MAX_PAID_TTL) {
             LogPrint(BCLog::SMSG, "TTL out of range %d.\n", ttl);
             return SMSG_GENERAL_ERROR;
         }
