@@ -588,6 +588,7 @@ public:
 
 private:
     void ParseAddressForMetaData(const CTxDestination &addr, COutputRecord &rec);
+    bool UnlockKeys(const SecureString &strWalletPassphrase, bool &fWasUnlocked);
 
     template<typename... Params>
     bool werror(std::string fmt, Params... parameters) const {

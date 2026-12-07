@@ -2577,6 +2577,7 @@ int CSMSG::WalletUnlocked(wallet::CWallet *pwallet)
         return SMSG_WALLET_UNSET;
     }
 
+    LOCK(cs_wallet_unlocked);
     LogPrintf("SecureMsgWalletUnlocked()\n");
 
     int64_t  now            = GetTime();
@@ -2596,16 +2597,24 @@ int CSMSG::WalletUnlocked(wallet::CWallet *pwallet)
     SecureMessage smsg;
     std::vector<uint8_t> vchData;
 
+    // A file left from an interrupted scan is finished before its bucket's live file is moved over it
+    std::vector<fs::path> files, live_files;
     for (fs::directory_iterator itd(m_smsg_storedir); itd != itend; ++itd) {
         if (!fs::is_regular_file(itd->status())) {
             continue;
         }
-
         std::string fileName = itd->path().filename().string();
-
-        if (!part::endsWith(fileName, "_wl.dat")) {
-            continue;
+        if (part::endsWith(fileName, "_wl.scan")) {
+            files.push_back(itd->path());
+        } else
+        if (part::endsWith(fileName, "_wl.dat")) {
+            live_files.push_back(itd->path());
         }
+    }
+    files.insert(files.end(), live_files.begin(), live_files.end());
+
+    for (const auto &path : files) {
+        std::string fileName = fs::PathToString(path.filename());
 
         LogPrint(BCLog::SMSG, "Processing file: %s.\n", fileName);
 
@@ -2628,83 +2637,92 @@ int CSMSG::WalletUnlocked(wallet::CWallet *pwallet)
         if (fileTime < now - SMSG_RETENTION) {
             LogPrintf("Dropping wallet locked file %s, expired.\n", fileName);
             try {
-                fs::remove(itd->path());
+                fs::remove(path);
             } catch (const fs::filesystem_error &ex) {
                 return errorN(SMSG_GENERAL_ERROR, "%s: Could not remove file %s - %s.", __func__, fileName, ex.what());
             }
             continue;
         }
 
-        bool remove_file = true;
-        {
+        fs::path scan_path = path;
+        if (part::endsWith(fileName, "_wl.dat")) {
+            scan_path = m_smsg_storedir / fs::PathFromString(fileName.substr(0, fileName.size() - 4) + ".scan");
+            if (fs::exists(scan_path)) {
+                LogPrintf("%s: %s still exists, %s is left for the next unlock.\n", __func__, fs::PathToString(scan_path.filename()), fileName);
+                continue;
+            }
+            // Messages that arrive while the moved file is scanned go to a new live file
             LOCK(cs_smsg);
-            FILE *fp;
+            try {
+                fs::rename(path, scan_path);
+            } catch (const fs::filesystem_error &ex) {
+                LogPrintf("%s: Could not rename %s - %s.\n", __func__, fileName, ex.what());
+                continue;
+            }
+        }
+
+        FILE *fp;
+        errno = 0;
+        if (!(fp = fopen(fs::PathToString(scan_path).c_str(), "rb"))) {
+            LogPrintf("Error opening file: %s\n", SysErrorString(errno));
+            continue;
+        }
+
+        for (;;) {
             errno = 0;
-            if (!(fp = fopen(itd->path().string().c_str(), "rb"))) {
-                LogPrintf("Error opening file: %s\n", SysErrorString(errno));
+            if (fread(header_buffer, sizeof(uint8_t), SMSG_HDR_LEN, fp) != (size_t)SMSG_HDR_LEN) {
+                if (errno != 0) {
+                    LogPrintf("fread header failed: %s\n", SysErrorString(errno));
+                }
+                break;
+            }
+            smsg.set(header_buffer);
+            if (smsg.nPayload < SMSG_MIN_CIPERTEXT_SIZE || smsg.nPayload > SMSG_MAX_MSG_WORST_PAID) {
+                LogPrintf("Invalid smsg payload size\n");
+                break;
+            }
+
+            try { vchData.resize(smsg.nPayload); } catch (std::exception &e) {
+                LogPrintf("%s: Could not resize vchData, %u, %s\n", __func__, smsg.nPayload, e.what());
+                fclose(fp);
+                return SMSG_GENERAL_ERROR;
+            }
+
+            if (fread(vchData.data(), sizeof(uint8_t), smsg.nPayload, fp) != smsg.nPayload) {
+                LogPrintf("fread data failed: %s\n", SysErrorString(errno));
+                break;
+            }
+
+            if (now > smsg.timestamp + smsg.m_ttl) {
+                LogPrint(BCLog::SMSG, "Time expired %d, ttl %d.\n", smsg.timestamp, smsg.m_ttl);
                 continue;
             }
 
-            for (;;) {
-                errno = 0;
-                if (fread(header_buffer, sizeof(uint8_t), SMSG_HDR_LEN, fp) != (size_t)SMSG_HDR_LEN) {
-                    if (errno != 0) {
-                        LogPrintf("fread header failed: %s\n", SysErrorString(errno));
-                    } else {
-                        //LogPrintf("End of file.\n");
-                    }
-                    break;
+            // Don't report to gui,
+            bool received_msg{false};
+            int rv = ScanMessage(header_buffer, vchData.data(), smsg.nPayload, false, received_msg, true);
+            if (rv == SMSG_NO_ERROR) {
+                if (received_msg) {
+                    nFoundMessages++;
                 }
-                smsg.set(header_buffer);
-                if (smsg.nPayload < SMSG_MIN_CIPERTEXT_SIZE || smsg.nPayload > SMSG_MAX_MSG_WORST_PAID) {
-                    LogPrintf("Invalid smsg payload size\n");
-                    break;
-                }
-
-                try { vchData.resize(smsg.nPayload); } catch (std::exception &e) {
-                    LogPrintf("%s: Could not resize vchData, %u, %s\n", __func__, smsg.nPayload, e.what());
-                    fclose(fp);
-                    return SMSG_GENERAL_ERROR;
-                }
-
-                if (fread(&vchData[0], sizeof(uint8_t), smsg.nPayload, fp) != smsg.nPayload) {
-                    LogPrintf("fread data failed: %s\n", SysErrorString(errno));
-                    break;
-                }
-
-                if (now > smsg.timestamp + smsg.m_ttl) {
-                    LogPrint(BCLog::SMSG, "Time expired %d, ttl %d.\n", smsg.timestamp, smsg.m_ttl);
-                    continue;
-                }
-
-                // Don't report to gui,
-                bool received_msg{false};
-                int rv = ScanMessage(header_buffer, &vchData[0], smsg.nPayload, false, received_msg, true);
-                if (rv == SMSG_NO_ERROR) {
-                    if (received_msg) {
-                        nFoundMessages++;
-                    }
-                } else
-                if (rv == SMSG_WALLET_LOCKED) {
-                    remove_file = false;
-                } else {
-                    // SecureMsgScanMessage failed
-                }
-
-                nMessages++;
-            }
-
-            fclose(fp);
-
-            // Remove wl file when scanned
-            if (remove_file) {
-                try {
-                    fs::remove(itd->path());
-                } catch (const fs::filesystem_error &ex) {
-                    return errorN(SMSG_GENERAL_ERROR, "%s: Could not remove file %s - %s.", __func__, fileName, ex.what());
+            } else
+            if (rv == SMSG_WALLET_LOCKED) {
+                LOCK(cs_smsg);
+                if (StoreUnscanned(header_buffer, vchData.data(), smsg.nPayload) != 0) {
+                    LogPrintf("%s: StoreUnscanned failed.\n", __func__);
                 }
             }
-        } // cs_smsg
+
+            nMessages++;
+        }
+
+        fclose(fp);
+
+        try {
+            fs::remove(scan_path);
+        } catch (const fs::filesystem_error &ex) {
+            return errorN(SMSG_GENERAL_ERROR, "%s: Could not remove file %s - %s.", __func__, fs::PathToString(scan_path.filename()), ex.what());
+        }
     }
 
     LogPrintf("Processed %u files, scanned %u messages, received %u messages.\n", nFiles, nMessages, nFoundMessages);
@@ -2864,6 +2882,10 @@ int CSMSG::ScanWithKeys(const ScanKeys &scan_keys, const uint8_t *pHeader, const
         }
     }
 
+    if (!fOwnMessage && was_locked && unlocking) {
+        // WalletUnlocked stores it again for the wallets that are still locked
+        return SMSG_WALLET_LOCKED;
+    }
     if (!fOwnMessage && was_locked && !unlocking) {
         // WalletUnlocked reads the stored messages under cs_smsg, so the lock is checked again under the hold that stores
         LOCK(cs_smsg);
