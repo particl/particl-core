@@ -1807,8 +1807,6 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             pfrom->smsgData.m_show_requested.erase(it_asked);
         }
 
-        std::vector<uint8_t> vchDataOut;
-
         {
             LOCK2(cs_smsg, pfrom->smsgData.cs_smsg_net);
             m_show_requests.erase(time);
@@ -1818,75 +1816,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
                 return SMSG_NO_ERROR;
             }
 
-            if (pfrom->smsgData.m_num_want_sent >= MAX_WANT_SENT) {
-                LogPrint(BCLog::SMSG, "Too many messages already requested from peer: %d, %d.\n", pfrom->GetId(), pfrom->smsgData.m_num_want_sent);
-                // A listing carries no bucket hash
-                pfrom->smsgData.m_buckets.emplace(time, PeerBucket(n, 0));
-                return SMSG_NO_ERROR;
-            }
-
-            SecMsgBucket &bucket = buckets[time];
-            if (bucket.nLockCount > 0) {
-                LogPrint(BCLog::SMSG, "Bucket %d lock count %u, waiting for message data from peer %u.\n", time, bucket.nLockCount, bucket.nLockPeerId);
-                pfrom->smsgData.m_buckets.emplace(time, PeerBucket(n, 0));
-                return SMSG_GENERAL_ERROR;
-            }
-
-            LogPrint(BCLog::SMSG, "Sifting through bucket %d.\n", time);
-
-            vchDataOut.resize(8);
-            memcpy(&vchDataOut[0], &vchData[0], 8);
-
-            std::set<SecMsgToken> &tokenSet = bucket.setTokens;
-            SecMsgToken token;
-            SecMsgPurged purgedToken;
-            uint8_t *p = vchData.data() + 8;
-
-            for (int i = 0; i < n; ++i, p += 16) {
-                token.timestamp = memget_int64_le(p);
-                memcpy(&token.sample, p+8, 8);
-
-                if (setPurgedTimestamps.find(token.timestamp) != setPurgedTimestamps.end()) {
-                    purgedToken.timestamp = memget_int64_le(p);
-                    memcpy(&purgedToken.sample, p+8, 8);
-                    if (setPurged.find(purgedToken) != setPurged.end()) {
-                        continue;
-                    }
-                }
-
-                std::set<SecMsgToken>::const_iterator it = tokenSet.find(token);
-                if (it == tokenSet.end()) {
-                    int nd = vchDataOut.size();
-                    try {
-                        vchDataOut.resize(nd + 16);
-                    } catch (std::exception &e) {
-                        LogPrintf("vchDataOut.resize %d threw: %s.\n", nd + 16, e.what());
-                        continue;
-                    }
-
-                    memcpy(&vchDataOut[nd], p, 16);
-                }
-                size_t n_messages = (vchDataOut.size() - 8) / 16;
-                if (pfrom->smsgData.m_num_want_sent + n_messages >= MAX_WANT_SENT) {
-                    break;
-                }
-            }
-
-            if (vchDataOut.size() > 8) {
-                size_t n_messages = (vchDataOut.size() - 8) / 16;
-                pfrom->smsgData.m_num_want_sent += n_messages;
-                // Added to, not replaced: a reply to an earlier request may still arrive late
-                pfrom->smsgData.m_want_requested[time] += n_messages;
-                if (LogAcceptCategory(BCLog::SMSG)) {
-                    LogPrintf("Asking peer for %u messages.\n", n_messages);
-                    LogPrintf("Locking bucket %u for peer %d.\n", time, pfrom->GetId());
-                }
-                bucket.nLockCount   = 3; // lock this bucket for at most 3 * SMSG_THREAD_DELAY seconds, unset when peer sends smsgMsg
-                bucket.nLockPeerId  = pfrom->GetId();
-                bucket.nLockWanted  = n_messages;
-                m_node->connman->PushMessage(pfrom,
-                    CNetMsgMaker(INIT_PROTO_VERSION).Make(SMSGMsgType::WANT, vchDataOut));
-            }
+            return RequestListed(pfrom, time, vchData);
         } // cs_smsg
     } else
     if (strCommand == SMSGMsgType::WANT) {
@@ -2039,6 +1969,101 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
     return SMSG_NO_ERROR;
 };
 
+int CSMSG::RequestListed(CNode *pfrom, int64_t time, std::vector<uint8_t> &vchData)
+{
+    LOCK(pfrom->smsgData.cs_smsg_net);
+    const int n = (vchData.size() - 8) / 16;
+    std::vector<uint8_t> vchDataOut;
+
+    if (pfrom->smsgData.m_num_want_sent >= MAX_WANT_SENT) {
+        LogPrint(BCLog::SMSG, "Too many messages already requested from peer: %d, %d.\n", pfrom->GetId(), pfrom->smsgData.m_num_want_sent);
+        KeepListing(pfrom, time, vchData);
+        return SMSG_NO_ERROR;
+    }
+
+    SecMsgBucket &bucket = buckets[time];
+    if (bucket.nLockCount > 0) {
+        LogPrint(BCLog::SMSG, "Bucket %d lock count %u, waiting for message data from peer %u.\n", time, bucket.nLockCount, bucket.nLockPeerId);
+        KeepListing(pfrom, time, vchData);
+        return SMSG_GENERAL_ERROR;
+    }
+
+    LogPrint(BCLog::SMSG, "Sifting through bucket %d.\n", time);
+
+    vchDataOut.resize(8);
+    memcpy(&vchDataOut[0], &vchData[0], 8);
+
+    std::set<SecMsgToken> &tokenSet = bucket.setTokens;
+    SecMsgToken token;
+    SecMsgPurged purgedToken;
+    uint8_t *p = vchData.data() + 8;
+
+    for (int i = 0; i < n; ++i, p += 16) {
+        token.timestamp = memget_int64_le(p);
+        memcpy(&token.sample, p+8, 8);
+
+        if (setPurgedTimestamps.find(token.timestamp) != setPurgedTimestamps.end()) {
+            purgedToken.timestamp = memget_int64_le(p);
+            memcpy(&purgedToken.sample, p+8, 8);
+            if (setPurged.find(purgedToken) != setPurged.end()) {
+                continue;
+            }
+        }
+
+        std::set<SecMsgToken>::const_iterator it = tokenSet.find(token);
+        if (it == tokenSet.end()) {
+            int nd = vchDataOut.size();
+            try {
+                vchDataOut.resize(nd + 16);
+            } catch (std::exception &e) {
+                LogPrintf("vchDataOut.resize %d threw: %s.\n", nd + 16, e.what());
+                continue;
+            }
+
+            memcpy(&vchDataOut[nd], p, 16);
+        }
+        size_t n_messages = (vchDataOut.size() - 8) / 16;
+        if (pfrom->smsgData.m_num_want_sent + n_messages >= MAX_WANT_SENT) {
+            break;
+        }
+    }
+
+    if (vchDataOut.size() > 8) {
+        size_t n_messages = (vchDataOut.size() - 8) / 16;
+        pfrom->smsgData.m_num_want_sent += n_messages;
+        // Added to, not replaced: a reply to an earlier request may still arrive late
+        pfrom->smsgData.m_want_requested[time] += n_messages;
+        if (LogAcceptCategory(BCLog::SMSG)) {
+            LogPrintf("Asking peer for %u messages.\n", n_messages);
+            LogPrintf("Locking bucket %u for peer %d.\n", time, pfrom->GetId());
+        }
+        bucket.nLockCount   = 3; // lock this bucket for at most 3 * SMSG_THREAD_DELAY seconds, unset when peer sends smsgMsg
+        bucket.nLockPeerId  = pfrom->GetId();
+        bucket.nLockWanted  = n_messages;
+        m_node->connman->PushMessage(pfrom,
+            CNetMsgMaker(INIT_PROTO_VERSION).Make(SMSGMsgType::WANT, vchDataOut));
+    }
+
+    return SMSG_NO_ERROR;
+}
+
+void CSMSG::KeepListing(CNode *pfrom, int64_t time, const std::vector<uint8_t> &vchData)
+{
+    SecMsgNode &peer = pfrom->smsgData;
+    LOCK(peer.cs_smsg_net);
+    const size_t n = (vchData.size() - 8) / 16;
+    const auto it = peer.m_kept_listings.find(time);
+    const size_t replaced = it == peer.m_kept_listings.end() ? 0 : (it->second.size() - 8) / 16;
+    // No more than could be asked of one peer at once
+    if (peer.m_kept_tokens - replaced + n > MAX_WANT_SENT) {
+        // A listing carries no bucket hash
+        peer.m_buckets.emplace(time, PeerBucket(n, 0));
+        return;
+    }
+    peer.m_kept_tokens = peer.m_kept_tokens - replaced + n;
+    peer.m_kept_listings[time] = vchData;
+}
+
 /** Called from ProcessMessage
   * Runs in ThreadMessageHandler2
   */
@@ -2149,6 +2174,29 @@ bool CSMSG::SendData(CNode *pto, bool fSendTrickle)
     }
     if (vchData.size() > 0) {
         vchData.clear();
+    }
+
+    {
+        LOCK2(cs_smsg, pto->smsgData.cs_smsg_net);
+        const int64_t adjusted_now = GetAdjustedTime();
+        auto &kept = pto->smsgData.m_kept_listings;
+        for (auto it = kept.begin(); it != kept.end() && pto->smsgData.m_num_want_sent < MAX_WANT_SENT;) {
+            const int64_t time = it->first;
+            const bool expired = time < adjusted_now - SMSG_RETENTION;
+            const auto it_lb = buckets.find(time);
+            if (!expired && it_lb != buckets.end() && it_lb->second.nLockCount > 0) {
+                ++it;
+                continue;
+            }
+            std::vector<uint8_t> listing = std::move(it->second);
+            pto->smsgData.m_kept_tokens -= (listing.size() - 8) / 16;
+            it = kept.erase(it);
+            if (expired) {
+                continue;
+            }
+            LogPrint(BCLog::SMSG, "Asking peer %d for its kept listing of bucket %d.\n", pto->GetId(), time);
+            RequestListed(pto, time, listing);
+        }
     }
 
     size_t nBucketsContestReq = 0;

@@ -50,6 +50,9 @@ public:
     std::map<int64_t, int64_t> m_show_requested GUARDED_BY(cs_smsg_net);
     //! Buckets this node sent the peer a smsgWant for, and how many asked messages it has not delivered yet: a smsgMsg is only taken for these
     std::map<int64_t, uint32_t> m_want_requested GUARDED_BY(cs_smsg_net);
+    //! Listings of this peer that came while their bucket was locked or too many messages were asked, by bucket time: SendData asks for them once that ends
+    std::map<int64_t, std::vector<uint8_t>> m_kept_listings GUARDED_BY(cs_smsg_net);
+    size_t m_kept_tokens GUARDED_BY(cs_smsg_net) = 0;
 
     //! A lock this peer held has ended: its asked messages are no longer in flight
     void ReturnWanted(uint32_t n) {

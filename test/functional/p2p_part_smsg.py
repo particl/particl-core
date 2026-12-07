@@ -253,6 +253,27 @@ class SmsgSyncTest(ParticlTestFramework):
         assert_equal(self.peer_state(nodes[0])['misbehaving'], 0)
         assert_equal(peer.received("smsgIgnore"), [])
 
+        self.log.info('A listing that comes while another peer holds the bucket lock is asked for when the lock ends')
+        bucket_time, (msg_f, msg_g) = self.make_messages(nodes[1], address1, 2)
+        self.restart_node(0, extra_args=self.extra_args[0])
+        peer_a = nodes[0].add_p2p_connection(SmsgPeer())
+        peer_b = nodes[0].add_p2p_connection(SmsgPeer())
+        self.wait_until(lambda: len(nodes[0].smsgpeers()) == 2 and all(p['version'] == SMSG_VERSION for p in nodes[0].smsgpeers()))
+        stored = self.num_stored(nodes[0])
+        peer_a.send_smsg("smsgInv", inv_data(bucket_time, 1))
+        peer_a.wait_until(lambda: any(bucket_time in shown_buckets(d) for d in peer_a.smsg_received["smsgShow"]))
+        peer_b.send_smsg("smsgInv", inv_data(bucket_time, 2))
+        peer_b.wait_until(lambda: any(bucket_time in shown_buckets(d) for d in peer_b.smsg_received["smsgShow"]))
+        peer_a.send_smsg("smsgHave", have_data(bucket_time, [msg_f]))
+        peer_a.wait_until(lambda: any(wanted_tokens(d) == {msg_token(msg_f)} for d in peer_a.smsg_received["smsgWant"]))
+        with nodes[0].assert_debug_log(expected_msgs=['Bucket %d lock count' % bucket_time]):
+            peer_b.send_smsg("smsgHave", have_data(bucket_time, [msg_f, msg_g]))
+            peer_b.sync_with_ping()
+        peer_a.send_smsg("smsgMsg", batch_data(bucket_time, [msg_f]))
+        peer_b.wait_until(lambda: any(wanted_tokens(d) == {msg_token(msg_g)} for d in peer_b.smsg_received["smsgWant"]))
+        peer_b.send_smsg("smsgMsg", batch_data(bucket_time, [msg_g]))
+        self.wait_until(lambda: self.num_stored(nodes[0]) == stored + 2)
+
 
 if __name__ == '__main__':
     SmsgSyncTest().main()
