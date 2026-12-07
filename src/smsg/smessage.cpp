@@ -1443,9 +1443,6 @@ void CSMSG::ShowFundingTxns(UniValue &result)
     result.pushKV("txns", txns);
 };
 
-/** Called from ProcessMessage
-  * Runs in ThreadMessageHandler2
-  */
 //! An smsgHave or smsgMsg for a bucket this node asked the peer for in a smsgShow or smsgWant, read without consuming the payload
 static bool IsRequestedAnswer(const SecMsgNode &peer, const std::string &command, Span<const unsigned char> raw) EXCLUSIVE_LOCKS_REQUIRED(peer.cs_smsg_net)
 {
@@ -1499,6 +1496,9 @@ static bool IsRequestedAnswer(const SecMsgNode &peer, const std::string &command
     return peer.m_want_requested.count(bucket_time) > 0;
 }
 
+/** Called from ProcessMessage
+  * Runs in ThreadMessageHandler2
+  */
 int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &strCommand, CDataStream &vRecv)
 {
     /*
