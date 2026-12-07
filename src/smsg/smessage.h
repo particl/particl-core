@@ -76,7 +76,8 @@ enum SecureMessageCodes {
     SMSG_PURGED_MSG,
     SMSG_FUND_DATA_NOT_FOUND,
     SMSG_BATCH_NOT_INITIALISED,
-    SMSG_DUPLICATE_MSG
+    SMSG_DUPLICATE_MSG,
+    SMSG_PAID_TTL_TOO_SHORT
 };
 
 const uint32_t SMSG_HDR_LEN        = 108;               // length of unencrypted header, 4 + 4 + 2 + 1 + 8 + 4 + 16 + 33 + 32 + 4
