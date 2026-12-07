@@ -4593,7 +4593,6 @@ int CSMSG::Import(SecureMessage *psmsg, std::string &sError, bool setread, bool 
     if (!submitmsg) {
         return SMSG_NO_ERROR;
     }
-    LOCK(cs_smsg);
 
     int rv = Validate(psmsg, psmsg->pPayload, psmsg->nPayload);
     if (rv == SMSG_INVALID_HASH && rehashmsg) {
@@ -4609,6 +4608,7 @@ int CSMSG::Import(SecureMessage *psmsg, std::string &sError, bool setread, bool 
         return rv;
     }
 
+    LOCK(cs_smsg);
     Store(*psmsg, true);
 
     return SMSG_NO_ERROR;
