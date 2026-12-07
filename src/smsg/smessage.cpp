@@ -364,7 +364,7 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                     smsg_module->SmsgMisbehaving(pnode, 5);
                     LOCK(pnode->smsgData.cs_smsg_net);
                     // SmsgMisbehaving may just have set a longer ignore
-                    int64_t ignoreUntil = std::max(pnode->smsgData.ignoreUntil, GetTime() + int64_t{SMSG_TIME_IGNORE});
+                    int64_t ignoreUntil = std::max(pnode->smsgData.ignoreUntil, now + int64_t{SMSG_TIME_IGNORE});
                     pnode->smsgData.ignoreUntil = ignoreUntil;
 
                     // Alert peer that they are being ignored
@@ -1504,7 +1504,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             pfrom->smsgData.m_ignored_counter += 1;
             // Try ignore peer for short periods before banning from smsg
             if (pfrom->smsgData.m_ignored_counter < 5) {
-                pfrom->smsgData.ignoreUntil = GetTime() + SMSG_TIME_IGNORE;
+                pfrom->smsgData.ignoreUntil = now + SMSG_TIME_IGNORE;
             } else {
                 SmsgMisbehaving(pfrom, 100);
             }
@@ -3472,7 +3472,7 @@ int CSMSG::SmsgMisbehaving(CNode *pfrom, uint8_t n)
 
     if (pfrom->smsgData.misbehaving >= 100) {
         pfrom->smsgData.misbehaving = 0;
-        pfrom->smsgData.ignoreUntil = GetTime() + m_bantime;
+        pfrom->smsgData.ignoreUntil = GetAdjustedTime() + m_bantime;
         LogPrintf("Node is ignoring peer %d until %d.\n", pfrom->GetId(), pfrom->smsgData.ignoreUntil);
     }
 
@@ -4371,7 +4371,7 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
     }
 
     if (smsg.timestamp == 0) {
-        smsg.timestamp = GetTime();
+        smsg.timestamp = GetAdjustedTime();
     }
 
     CBitcoinAddress coinAddrFrom;
