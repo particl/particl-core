@@ -1640,8 +1640,12 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
         std::vector<uint8_t> vchDataOut;
         int64_t time;
         uint8_t *pIn = &vchData[4];
+        std::set<int64_t> shown;
         for (uint32_t i = 0; i < nBuckets; ++i, pIn += 8) {
             time = memget_int64_le(pIn);
+            if (!shown.insert(time).second) {
+                continue;
+            }
 
             int64_t last_shown = 0;
             {
