@@ -40,6 +40,7 @@ extern void ParseCoinControlOptions(const UniValue &obj, const CHDWallet *pwalle
 #include <univalue.h>
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <string>
 
@@ -1638,27 +1639,42 @@ static RPCHelpMan smsginbox()
             mode == "unread") {
             int fCheckReadStatus = mode == "unread" ? 1 : 0;
 
-            smsg::SecMsgStored smsgStored;
-            smsg::MessageData msg;
-
-            dbInbox.TxnBegin();
-
-            leveldb::Iterator *it = dbInbox.pdb->NewIterator(leveldb::ReadOptions());
-            UniValue messageList(UniValue::VARR);
-
-            while (dbInbox.NextSmesg(it, smsg::DBK_INBOX, chKey, smsgStored)) {
-                if (fCheckReadStatus &&
-                    !(smsgStored.status & SMSG_MASK_UNREAD)) {
-                    continue;
+            // Decrypt takes wallet locks, so cs_smsgDB is held only to read and write records
+            std::vector<std::pair<std::array<uint8_t, 30>, smsg::SecMsgStored>> records;
+            {
+                LOCK(smsg::cs_smsgDB);
+                smsg::SecMsgDB db;
+                if (!db.Open("cr+")) {
+                    throw JSONRPCError(RPC_INTERNAL_ERROR, "Could not open DB");
                 }
-                const bool in_page = offset < 1 && (max_results < 0 || (int)nMessages < max_results);
-                if (!in_page && filter.empty()) {
-                    nMatched++;
-                    if (offset > 0) {
-                        offset--;
+                smsg::SecMsgStored smsgStored;
+                const uint32_t page_start = std::max(offset, 0);
+                leveldb::Iterator *it = db.pdb->NewIterator(leveldb::ReadOptions());
+                while (db.NextSmesg(it, smsg::DBK_INBOX, chKey, smsgStored)) {
+                    if (fCheckReadStatus &&
+                        !(smsgStored.status & SMSG_MASK_UNREAD)) {
+                        continue;
                     }
-                    continue;
+                    if (filter.empty()) {
+                        const uint32_t pos = nMatched++;
+                        if (pos < page_start || (max_results >= 0 && pos >= page_start + (uint32_t)max_results)) {
+                            continue;
+                        }
+                    }
+                    std::array<uint8_t, 30> key;
+                    memcpy(key.data(), chKey, key.size());
+                    records.emplace_back(key, smsgStored);
                 }
+                delete it;
+            }
+
+            smsg::MessageData msg;
+            UniValue messageList(UniValue::VARR);
+            std::vector<std::array<uint8_t, 30>> read_keys;
+
+            for (const auto &record : records) {
+                const smsg::SecMsgStored &smsgStored = record.second;
+                const bool in_page = offset < 1 && (max_results < 0 || (int)nMessages < max_results);
                 const unsigned char *pHeader = smsgStored.vchMessage.data();
                 smsg::SecureMessage smsg(pHeader);
                 const smsg::SecureMessage *psmsg = &smsg;
@@ -1670,27 +1686,26 @@ static RPCHelpMan smsginbox()
                 if (rv == 0) {
                     sAddrTo = EncodeDestination(PKHash(smsgStored.addrTo));
                     sText = GetMessageText(msg);
-                    if (filter.size() > 0 &&
+                }
+                if (!filter.empty()) {
+                    if (rv != 0 ||
                         !(part::stringsMatchI(msg.sFromAddress, filter, 3) ||
                           part::stringsMatchI(sAddrTo, filter, 3) ||
                           part::stringsMatchI(sText, filter, 3))) {
                         continue;
                     }
-                } else
-                if (filter.size() > 0) {
-                    continue;
-                }
-                nMatched++;
-                if (offset > 0) {
-                    offset--;
-                    continue;
-                }
-                if (!in_page) {
-                    continue;
+                    nMatched++;
+                    if (offset > 0) {
+                        offset--;
+                        continue;
+                    }
+                    if (!in_page) {
+                        continue;
+                    }
                 }
 
                 UniValue objM(UniValue::VOBJ);
-                objM.pushKV("msgid", HexStr(Span<const unsigned char>(&chKey[2], 28))); // timestamp+hash
+                objM.pushKV("msgid", HexStr(Span<const unsigned char>(record.first.data() + 2, 28))); // timestamp+hash
                 objM.pushKV("version", strprintf("%02x%02x", psmsg->version[0], psmsg->version[1]));
 
                 if (rv == 0) {
@@ -1704,7 +1719,6 @@ static RPCHelpMan smsginbox()
                     objM.pushKV("daysretention", nDaysRetention);
                     particl::PushTime(objM, "expiration", psmsg->timestamp + ttl);
 
-                    uint32_t nPayload = smsgStored.vchMessage.size() - smsg::SMSG_HDR_LEN;
                     objM.pushKV("payloadsize", (int)nPayload);
                     objM.pushKV("payloadversion", msg_info.payload_version);
 
@@ -1733,13 +1747,29 @@ static RPCHelpMan smsginbox()
 
                 // Only set 'read' status if the message decrypted successfully and update_status is set
                 if (fCheckReadStatus && rv == 0 && update_status) {
-                    smsgStored.status &= ~SMSG_MASK_UNREAD;
-                    dbInbox.WriteSmesg(chKey, smsgStored);
+                    read_keys.push_back(record.first);
                 }
                 nMessages++;
             }
-            delete it;
-            dbInbox.TxnCommit();
+
+            if (!read_keys.empty()) {
+                LOCK(smsg::cs_smsgDB);
+                smsg::SecMsgDB db;
+                if (!db.Open("cr+")) {
+                    throw JSONRPCError(RPC_INTERNAL_ERROR, "Could not open DB");
+                }
+                db.TxnBegin();
+                smsg::SecMsgStored smsgStored;
+                for (const auto &key : read_keys) {
+                    // A message deleted while unlocked stays deleted
+                    if (!db.ReadSmesg(key.data(), smsgStored)) {
+                        continue;
+                    }
+                    smsgStored.status &= ~SMSG_MASK_UNREAD;
+                    db.WriteSmesg(key.data(), smsgStored);
+                }
+                db.TxnCommit();
+            }
 
             result.pushKV("messages", messageList);
             result.pushKV("result", strprintf("%u", nMessages));
