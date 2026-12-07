@@ -5161,8 +5161,8 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
     }
 
     const bool is_compressed = compressed == 1 || (compressed == 2 && lenPlain > 128);
-    // Compressed data is usually shorter than its plaintext, so bound it by the largest message instead
-    if (lenPlain > (is_compressed ? SMSG_MAX_MSG_BYTES_PAID : lenData)) {
+    // Compressed data is usually shorter than its plaintext, so bound it by the largest message of its type instead
+    if (lenPlain > (is_compressed ? (smsg.IsPaidVersion() ? SMSG_MAX_MSG_BYTES_PAID : SMSG_MAX_MSG_BYTES) : lenData)) {
         return errorN(SMSG_GENERAL_ERROR, "%s: Bad lenPlain", __func__);
     }
 
