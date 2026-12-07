@@ -4858,13 +4858,13 @@ int CSMSG::FundMsgs(std::vector<SecureMessage*> v_smsgs, std::string &sError, bo
         }
         size_t nMsgBytes = SMSG_HDR_LEN + smsg.nPayload;
         CAmount msg_fee = ((pactive_wallet->chain().getSmsgFeeRate(*m_node->chainman, nullptr) * nMsgBytes) / 1000) * nDaysRetention;
+        if (msg_fee > std::numeric_limits<uint32_t>::max()) {
+            return errorN(SMSG_GENERAL_ERROR, sError, __func__, "Message fee %d exceeds the funding data's 32 bits.", msg_fee);
+        }
         total_msg_fees += msg_fee;
 
         memcpy(&vData[1 + k * 24], msgId.begin(), 20);
         memput_uint32_le(&vData[21 + k * 24], msg_fee);
-    }
-    if (total_msg_fees > std::numeric_limits<uint32_t>::max()) {
-        return errorN(SMSG_GENERAL_ERROR, sError, __func__, "Message fees %d exceed the funding data's 32 bits.", total_msg_fees);
     }
 
     uint256 txfundId;
