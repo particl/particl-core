@@ -1,5 +1,5 @@
 
-23.2.13
+23.2.13.1
 ==============
 
 - validation: A block that fails validation no longer adds to the block index or marks an existing entry invalid
@@ -22,6 +22,13 @@
 - smsg: Verifying a free message never requires more work than the sender hashed to.
   - Just below the minimum difficulty, adding the tolerance to the compact target could carry into its exponent.
 - rpc: smsggetdifficulty uses its time argument.
+- smsg: A paid message needs a time to live of at least one day, a shorter one costs the sending peer 1 SMSG misbehaviour point.
+- smsg: The compression option only applies to payload format 2, format 1 and anonymous messages are compressed when over 128 bytes.
+- smsg: A peer's bucket announcement is recorded while the bucket is locked, and a listing dropped during another peer's lock
+  or at the request limit is requested again later.
+- smsg: smsgdisable no longer holds the SMSG lock while it stops the SMSG threads, and smsgenable and smsgdisable no longer overlap.
+- smsg: A missing funding record costs the peer 1 SMSG misbehaviour point per message instead of a core misbehaviour point.
+- smsg: A peer is ignored once its SMSG misbehaviour score reaches 100, and the score decays by 100 points over one -smsgbantime.
 - New checkpoints.
 
 
