@@ -571,6 +571,7 @@ public:
 
     int64_t m_smsg_fee_rate_target = 0;
     uint32_t m_smsg_difficulty_target = 0; // 0 = auto
+    uint32_t m_smsg_max_difficulty = 127; // Multiple of the work at the minimum difficulty, 0 for no limit
     bool m_is_only_instance = true; // Set to false if spends can happen in a different wallet
 
     size_t m_rescan_stealth_v1_lookahead = DEFAULT_STEALTH_LOOKAHEAD_SIZE;

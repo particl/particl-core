@@ -7334,6 +7334,7 @@ static RPCHelpMan walletsettings()
                 "  \"rewardaddress\"             (string, optional, default=none) An address which the user portion of the block reward gets sent to.\n"
                 "  \"smsgfeeratetarget\"         (amount, optional, default=0) If non-zero an amount to move the smsgfeerate towards.\n"
                 "  \"smsgdifficultytarget\"      (string, optional, default=0) A 32 byte hex value to move the smsgdifficulty towards.\n"
+                "  \"smsgmaxdifficulty\"         (int, optional, default=127) Don't move the smsgdifficulty past this multiple of the work at the minimum difficulty, 0 for no limit.\n"
                 "}\n"
                 "\"stakelimit\" {\n"
                 "  \"height\"                    (int, optional, default=0) Prevent staking above chain height, used in functional testing.\n"
@@ -7554,6 +7555,12 @@ static RPCHelpMan walletsettings()
                 }
             } else
             if (sKey == "smsgdifficultytarget") {
+            } else
+            if (sKey == "smsgmaxdifficulty") {
+                if (!json["smsgmaxdifficulty"].isNum() || json["smsgmaxdifficulty"].getInt<int64_t>() < 0 ||
+                    json["smsgmaxdifficulty"].getInt<int64_t>() > std::numeric_limits<uint32_t>::max()) {
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "smsgmaxdifficulty must be a number from 0 to 4294967295.");
+                }
             } else {
                 warnings.push_back("Unknown key " + sKey);
             }

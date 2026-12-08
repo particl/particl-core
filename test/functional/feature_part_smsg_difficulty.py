@@ -42,7 +42,7 @@ class SmsgDifficultyTest(ParticlTestFramework):
 
         assert_equal(CARRY_DIFFICULTY, 0x1eff0010)
         far_target = '%064x' % (0xffff << 216)
-        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target})
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 0})
         self.stakeBlocks(17)
         for node in nodes:
             assert_equal(self.tip_smsg_difficulty(node), CARRY_DIFFICULTY)
@@ -76,6 +76,12 @@ class SmsgDifficultyTest(ParticlTestFramework):
         ro = nodes[1].smsgsend(address1, address0, 'Allowed')
         assert_equal(ro['result'], 'Sent.')
         nodes[1].smsgoptions('set', 'maxSendWork', 0)
+
+        self.log.info('The staker stops hardening the difficulty past smsgmaxdifficulty times the floor work')
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 31})
+        self.stakeBlocks(4)
+        for node in nodes:
+            assert_equal(self.tip_smsg_difficulty(node), 0x1efd0012)
 
 
 if __name__ == '__main__':
