@@ -2994,6 +2994,10 @@ static RPCHelpMan smsggetdifficulty()
     if (as_compact_target) {
         return (int)target_compact;
     }
+    // GetDifficulty divides by the low 24 bits
+    if ((target_compact & 0x00ffffff) == 0) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Difficulty out of range");
+    }
     return smsg::GetDifficulty(target_compact);
 },
     };

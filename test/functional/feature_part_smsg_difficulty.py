@@ -6,7 +6,7 @@
 """Test free messages are accepted at an SMSG difficulty where adding the verify tolerance carries into the exponent."""
 
 from test_framework.test_particl import ParticlTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 
 SMSG_MIN_DIFFICULTY = 0x1f0fffff  # regtest
 SMSG_DIFFICULTY_MAX_DELTA = 0xffff
@@ -105,6 +105,18 @@ class SmsgDifficultyTest(ParticlTestFramework):
             self.stakeBlocks(1)
             for node in nodes:
                 assert_equal(self.tip_smsg_difficulty(node), expected)
+
+        # Senders hash to the vote minus 0xffff, here 0x1f000000: a zero target that no nonce meets
+        self.log.info('Free messages are refused and smsggetdifficulty errors while the send target is zero')
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': '%064x' % (0xffff << 224), 'smsgmaxdifficulty': 0})
+        self.stakeBlocks(4)
+        for node in nodes:
+            assert_equal(self.tip_smsg_difficulty(node), 0x1f00ffff)
+        for options in ({}, {'submitmsg': False}):
+            ro = nodes[1].smsgsend(address1, address0, 'Refused', False, 1, False, options)
+            assert_equal(ro['result'], 'Send failed.')
+            assert_equal(ro['error'], 'Difficulty target is zero')
+        assert_raises_rpc_error(-1, 'Difficulty out of range', nodes[0].smsggetdifficulty)
 
 
 if __name__ == '__main__':

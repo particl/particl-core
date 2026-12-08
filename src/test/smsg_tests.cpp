@@ -73,6 +73,24 @@ BOOST_AUTO_TEST_CASE(smsg_test_adjust_difficulty)
     smsg::fSecMsgEnabled = was_enabled;
 }
 
+BOOST_AUTO_TEST_CASE(smsg_test_sethash_stops_on_shutdown)
+{
+    const bool was_enabled = smsg::fSecMsgEnabled;
+    smsg::fSecMsgEnabled = true;
+    smsg::SecureMessage smsg(false, 1);
+    smsg.timestamp = GetTime();
+    smsg.nPayload = 32;
+    smsg.pPayload = new uint8_t[smsg.nPayload];
+    memset(smsg.pPayload, 0, smsg.nPayload);
+
+    BOOST_REQUIRE((*m_node.shutdown)());
+    BOOST_CHECK_EQUAL(smsgModule.SetHash(&smsg, smsg.pPayload, smsg.nPayload), smsg::SMSG_SHUTDOWN_DETECTED);
+    BOOST_REQUIRE(m_node.shutdown->reset());
+    BOOST_CHECK_EQUAL(smsgModule.SetHash(&smsg, smsg.pPayload, smsg.nPayload), smsg::SMSG_NO_ERROR);
+
+    smsg::fSecMsgEnabled = was_enabled;
+}
+
 BOOST_AUTO_TEST_CASE(smsg_test_ckeyId_inits_null)
 {
     CKeyID k;
