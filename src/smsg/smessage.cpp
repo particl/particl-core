@@ -1991,7 +1991,10 @@ int CSMSG::RequestListed(CNode *pfrom, int64_t time, std::vector<uint8_t> &vchDa
     SecMsgBucket &bucket = buckets[time];
     if (bucket.nLockCount > 0) {
         LogPrint(BCLog::SMSG, "Bucket %d lock count %u, waiting for message data from peer %u.\n", time, bucket.nLockCount, bucket.nLockPeerId);
-        KeepListing(pfrom, time, vchData);
+        // The holder's own listing would relock the bucket for it as soon as its lock ends
+        if (bucket.nLockPeerId != pfrom->GetId()) {
+            KeepListing(pfrom, time, vchData);
+        }
         return SMSG_GENERAL_ERROR;
     }
 
