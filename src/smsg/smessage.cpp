@@ -360,7 +360,7 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         continue;
                     }
 
-                    pnode->smsgData.ReturnWanted(ended.m_wanted);
+                    pnode->smsgData.ReturnWanted(ended.m_bucket, ended.m_wanted);
                     if (!ended.m_timed_out) {
                         break;
                     }
@@ -2036,8 +2036,7 @@ int CSMSG::RequestListed(CNode *pfrom, int64_t time, std::vector<uint8_t> &vchDa
     if (vchDataOut.size() > 8) {
         size_t n_messages = (vchDataOut.size() - 8) / 16;
         pfrom->smsgData.m_num_want_sent += n_messages;
-        // Added to, not replaced: a reply to an earlier request may still arrive late
-        pfrom->smsgData.m_want_requested[time] += n_messages;
+        pfrom->smsgData.m_want_requested[time] = n_messages;
         if (LogAcceptCategory(BCLog::SMSG)) {
             LogPrintf("Asking peer for %u messages.\n", n_messages);
             LogPrintf("Locking bucket %u for peer %d.\n", time, pfrom->GetId());
@@ -3682,7 +3681,7 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
             // Release this peer's lock on the bucket, if it holds it
             auto itb = buckets.find(bktTime);
             if (itb != buckets.end() && itb->second.nLockPeerId == pfrom->GetId()) {
-                pfrom->smsgData.ReturnWanted(itb->second.nLockWanted);
+                pfrom->smsgData.ReturnWanted(bktTime, itb->second.nLockWanted);
                 itb->second.nLockCount = 0;
                 itb->second.nLockPeerId = -1;
                 itb->second.nLockWanted = 0;
@@ -3789,7 +3788,7 @@ int CSMSG::Receive(PeerManager *peerLogic, CNode *pfrom, std::vector<uint8_t> &v
         }
 
         if (itb->second.nLockPeerId == pfrom->GetId()) {
-            pfrom->smsgData.ReturnWanted(itb->second.nLockWanted);
+            pfrom->smsgData.ReturnWanted(bktTime, itb->second.nLockWanted);
             itb->second.nLockCount  = 0; // This node has received data from peer, release lock
             itb->second.nLockPeerId = -1;
             itb->second.nLockWanted = 0;
