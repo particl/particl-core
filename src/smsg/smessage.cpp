@@ -4557,7 +4557,7 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
   * Some differences:
   * bitmessage uses curve sect283r1 this uses secp256k1
   */
-//! The recipient's public key in the form a 2.2 message binds it
+//! The recipient's public key in the form a 2.3 message binds it
 static bool CompressedPubKey(const CPubKey &pk, uint8_t *out)
 {
     secp256k1_pubkey parsed;
@@ -4566,22 +4566,37 @@ static bool CompressedPubKey(const CPubKey &pk, uint8_t *out)
         secp256k1_ec_pubkey_serialize(secp256k1_context_smsg, out, &out_size, &parsed, SECP256K1_EC_COMPRESSED);
 }
 
-//! The hash the sender of a 2.2 message signs
-static uint256 BoundMessageHash(const SecureMessage &smsg, const uint8_t *pubkey_to, Span<const unsigned char> message)
+//! The hash the sender of a 2.3 message signs, tagged so no 2.1 hash can match it
+static uint256 HeaderSignedHash(const uint8_t *header, const uint8_t *pubkey_to, Span<const unsigned char> message)
 {
-    uint8_t timestamp[8];
-    WriteLE64(timestamp, static_cast<uint64_t>(smsg.timestamp));
+    static const std::string tag{"Particl SMSG 2.3"};
+    uint8_t tag_hash[CSHA256::OUTPUT_SIZE];
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(tag.data()), tag.size()).Finalize(tag_hash);
     uint256 result;
-    CHash256()
-        .Write(Span<const unsigned char>(smsg.version, 2))
-        .Write(timestamp)
-        .Write(Span<const unsigned char>(pubkey_to, 33))
-        .Write(message)
-        .Finalize(result);
+    CSHA256()
+        .Write(tag_hash, sizeof(tag_hash))
+        .Write(tag_hash, sizeof(tag_hash))
+        .Write(header + 8, 64)
+        .Write(pubkey_to, 33)
+        .Write(message.data(), message.size())
+        .Finalize(result.begin());
     return result;
 }
 
-//! A 2.2 message's mac: the header from the version to R, then the payload size and the ciphertext
+//! The one encoding SignCompact writes: a compressed key's recovery byte and a low s
+static bool CanonicalCompactSignature(const std::vector<uint8_t> &sig)
+{
+    if (sig.size() != 65 || sig[0] < 31 || sig[0] > 34) {
+        return false;
+    }
+    secp256k1_ecdsa_signature parsed;
+    if (!secp256k1_ecdsa_signature_parse_compact(secp256k1_context_smsg, &parsed, sig.data() + 1)) {
+        return false;
+    }
+    return secp256k1_ecdsa_signature_normalize(secp256k1_context_smsg, nullptr, &parsed) == 0;
+}
+
+//! A 2.3 message's mac: the header from the version to R, then the payload size and the ciphertext
 static void BoundMac(const uint8_t *header, const uint8_t *ciphertext, uint32_t ciphertext_size, const unsigned char *key_m, uint8_t *mac)
 {
     CHMAC_SHA256 ctx(key_m, 32);
@@ -4601,11 +4616,14 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
             EncodeDestination(PKHash(addressTo)));
     }
 
-    if (opts.bound_version) {
+    if (opts.header_signed) {
         if (fSendAnonymous || smsg.IsPaidVersion()) {
-            return errorN(SMSG_UNKNOWN_VERSION, "%s: Version 2.2 is for free messages from an address.", __func__);
+            return errorN(SMSG_UNKNOWN_VERSION, "%s: Version 2.3 is for free messages from an address.", __func__);
         }
-        smsg.version[1] = 2;
+        smsg.version[1] = 3;
+        // The one plaintext encoding a 2.3 receiver accepts
+        opts.payload_format_version = 2;
+        opts.compression = 0;
     }
 
     if (smsg.timestamp == 0) {
@@ -4658,7 +4676,7 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
     }
 
     uint8_t pubkey_to[33]{};
-    if (smsg.IsBoundVersion()) {
+    if (smsg.IsHeaderSignedVersion()) {
         size_t pubkey_to_size = sizeof(pubkey_to);
         if (!secp256k1_ec_pubkey_serialize(secp256k1_context_smsg, pubkey_to, &pubkey_to_size, &pubkey, SECP256K1_EC_COMPRESSED)) {
             return errorN(SMSG_GENERAL_ERROR, "%s: secp256k1_ec_pubkey_serialize failed.", __func__);
@@ -4734,7 +4752,15 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
 
         // Sign the plaintext
         std::vector<uint8_t> vchSignature(65);
-        keyFrom.SignCompact(smsg.IsBoundVersion() ? BoundMessageHash(smsg, pubkey_to, MakeUCharSpan(message)) : Hash(message), vchSignature);
+        uint256 signed_hash;
+        if (smsg.IsHeaderSignedVersion()) {
+            uint8_t header[SMSG_HDR_LEN];
+            smsg.WriteHeader(header);
+            signed_hash = HeaderSignedHash(header, pubkey_to, MakeUCharSpan(message));
+        } else {
+            signed_hash = Hash(message);
+        }
+        keyFrom.SignCompact(signed_hash, vchSignature);
 
         size_t offset = 1;
         // Save some bytes by sending address raw
@@ -4777,7 +4803,7 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
 
     // Calculate a 32 byte MAC with HMACSHA256, using key_m as salt
     //  Message authentication code, (hash of timestamp + iv + destination + payload)
-    if (smsg.IsBoundVersion()) {
+    if (smsg.IsHeaderSignedVersion()) {
         uint8_t header[SMSG_HDR_LEN];
         smsg.WriteHeader(header);
         BoundMac(header, vchCiphertext.data(), vchCiphertext.size(), key_m.data(), smsg.mac);
@@ -5326,7 +5352,7 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
     // Message authentication code, (hash of timestamp + iv + destination + payload)
     uint8_t MAC[32];
 
-    if (smsg.IsBoundVersion()) {
+    if (smsg.IsHeaderSignedVersion()) {
         BoundMac(pHeader, pPayload, nPayload, key_m.data(), MAC);
     } else {
         CHMAC_SHA256 ctx(key_m.data(), 32);
@@ -5393,6 +5419,10 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
     if (msg_info) {
         msg_info->payload_version = payload_version;
     }
+    // A field the 2.3 signature leaves out may not vary, or one signature would make many messages
+    if (smsg.IsHeaderSignedVersion() && (payload_version != 2 || compressed != 0 || lenPlain != lenData)) {
+        return errorN(SMSG_GENERAL_ERROR, "%s: Non-canonical 2.3 plaintext.", __func__);
+    }
 
     const bool is_compressed = compressed == 1 || (compressed == 2 && lenPlain > 128);
     // Compressed data is usually shorter than its plaintext, so bound it by the largest message of its type instead
@@ -5441,12 +5471,12 @@ int CSMSG::Decrypt(bool fTestOnly, const CKey &keyDest, const CKeyID &address, c
 
         const Span<const unsigned char> plaintext(msg.vchMessage.data(), msg.vchMessage.size() - (insert_null ? 1 : 0));
         uint256 signed_hash;
-        if (smsg.IsBoundVersion()) {
+        if (smsg.IsHeaderSignedVersion()) {
             uint8_t pubkey_to[33];
-            if (!CompressedPubKey(keyDest.GetPubKey(), pubkey_to)) {
+            if (!CanonicalCompactSignature(vchSig) || !CompressedPubKey(keyDest.GetPubKey(), pubkey_to)) {
                 return errorN(SMSG_GENERAL_ERROR, "%s: Signature validation failed.", __func__);
             }
-            signed_hash = BoundMessageHash(smsg, pubkey_to, plaintext);
+            signed_hash = HeaderSignedHash(pHeader, pubkey_to, plaintext);
         } else {
             signed_hash = Hash(plaintext);
         }

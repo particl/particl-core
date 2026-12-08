@@ -326,9 +326,12 @@ class SmsgTest(ParticlTestFramework):
         assert (ro['num_expired'] == num_outbox)
         assert (nodes[1].smsgoutbox('count')['num_messages'] == 0)
 
-        self.log.info('Test smsg version 2.2')
-        assert_raises_rpc_error(-8, 'free messages only', nodes[1].smsgsend, address1, address0, 'Paid', True, 1, False, {'smsg_version': '2.2'})
-        assert_raises_rpc_error(-8, 'Unknown smsg_version', nodes[1].smsgsend, address1, address0, 'Text', False, 1, False, {'smsg_version': '2.3'})
+        self.log.info('Test smsg version 2.3')
+        nodes[1].smsgaddaddress(address0, address0_pk)
+        assert_raises_rpc_error(-8, 'free messages only', nodes[1].smsgsend, address1, address0, 'Paid', True, 1, False, {'smsg_version': '2.3'})
+        assert_raises_rpc_error(-8, 'Unknown smsg_version', nodes[1].smsgsend, address1, address0, 'Text', False, 1, False, {'smsg_version': '2.2'})
+        assert_raises_rpc_error(-8, 'without compression', nodes[1].smsgsend, address1, address0, 'Text', False, 1, False, {'smsg_version': '2.3', 'compression': 1})
+        assert_raises_rpc_error(-8, 'without compression', nodes[1].smsgsend, address1, address0, 'Text', False, 1, False, {'smsg_version': '2.3', 'payload_format_version': 1})
 
         def inbox_message(node, msgid):
             for m in node.smsginbox('all', '', {'updatestatus': False})['messages']:
@@ -337,7 +340,7 @@ class SmsgTest(ParticlTestFramework):
             return None
 
         sent = {}
-        for smsg_version in ('2.1', '2.2'):
+        for smsg_version in ('2.1', '2.3'):
             text = 'Version %s 1->0.' % smsg_version
             ro = nodes[1].smsgsend(address1, address0, text, False, 1, False, {'smsg_version': smsg_version})
             assert (ro['result'] == 'Sent.')
@@ -357,11 +360,11 @@ class SmsgTest(ParticlTestFramework):
             checksum = hmac.new(msg[4:8] * 8, msg[4:], hashlib.sha256).digest()[:4]
             return checksum + msg[4:]
 
-        # 2.1's mac doesn't cover the ttl, 2.2's does
+        # 2.1's mac doesn't cover the ttl, 2.3's does
         raw = sent['2.1']
         ro = nodes[0].smsgimport(with_ttl(raw, struct.unpack('<I', raw[19:23])[0] + 1).hex())
         assert (inbox_message(nodes[0], ro['msgid']) is not None)
-        raw = sent['2.2']
+        raw = sent['2.3']
         assert_raises_rpc_error(-1, 'Message not received', nodes[0].smsgimport, with_ttl(raw, struct.unpack('<I', raw[19:23])[0] + 1).hex())
 
 

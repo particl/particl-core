@@ -44,10 +44,10 @@ public:
         return version[0] == 3;
     }
 
-    //! 2.2: the signature also covers the version, timestamp and recipient, the mac every header field but the hash and nonce
-    bool IsBoundVersion() const
+    //! 2.3: the signature also covers the header from the version to R and the recipient, the mac every header field but the hash and nonce
+    bool IsHeaderSignedVersion() const
     {
-        return version[0] == 2 && version[1] == 2;
+        return version[0] == 2 && version[1] == 3;
     }
 
     bool IsPurged() const
