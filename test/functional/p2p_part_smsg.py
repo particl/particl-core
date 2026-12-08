@@ -270,9 +270,11 @@ class SmsgSyncTest(ParticlTestFramework):
         peer_b = nodes[0].add_p2p_connection(SmsgPeer())
         self.wait_until(lambda: len(nodes[0].smsgpeers()) == 2 and all(p['version'] == SMSG_VERSION for p in nodes[0].smsgpeers()))
         stored = self.num_stored(nodes[0])
-        peer_a.send_smsg("smsgInv", inv_data(bucket_time, 1))
+        # Earlier steps can leave messages in this bucket, and the node only asks a peer that claims more
+        held = self.num_active(nodes[0], bucket_time)
+        peer_a.send_smsg("smsgInv", inv_data(bucket_time, held + 1))
         peer_a.wait_until(lambda: any(bucket_time in shown_buckets(d) for d in peer_a.smsg_received["smsgShow"]))
-        peer_b.send_smsg("smsgInv", inv_data(bucket_time, 2))
+        peer_b.send_smsg("smsgInv", inv_data(bucket_time, held + 2))
         peer_b.wait_until(lambda: any(bucket_time in shown_buckets(d) for d in peer_b.smsg_received["smsgShow"]))
         peer_a.send_smsg("smsgHave", have_data(bucket_time, [msg_f]))
         peer_a.wait_until(lambda: any(wanted_tokens(d) == {msg_token(msg_f)} for d in peer_a.smsg_received["smsgWant"]))
