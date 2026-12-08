@@ -284,6 +284,23 @@ class SmsgSyncTest(ParticlTestFramework):
         peer_b.send_smsg("smsgMsg", batch_data(bucket_time, [msg_g]))
         self.wait_until(lambda: self.num_stored(nodes[0]) == stored + 2)
 
+        self.log.info('An answer that comes after the tick removed its empty bucket is stored')
+        # Two hours back, a bucket node0 holds nothing of
+        nodes[1].setmocktime(int(time.time()) - 2 * BUCKET_LEN)
+        bucket_time, (msg_late,) = self.make_messages(nodes[1], address1, 1)
+        nodes[1].setmocktime(0)
+        self.restart_node(0, extra_args=self.extra_args[0])
+        assert_equal(self.num_active(nodes[0], bucket_time), 0)
+        peer = nodes[0].add_p2p_connection(SmsgPeer())
+        self.wait_until(lambda: len(nodes[0].smsgpeers()) == 1 and nodes[0].smsgpeers()[0]['version'] == SMSG_VERSION)
+        with nodes[0].assert_debug_log(expected_msgs=['Removing bucket %d.' % bucket_time], timeout=60):
+            self.request(nodes[0], peer, bucket_time, [msg_late], [msg_late])
+        misbehaving = self.peer_state(nodes[0])['misbehaving']
+        with nodes[0].assert_debug_log(expected_msgs=[], unexpected_msgs=['unsolicited']):
+            peer.send_smsg("smsgMsg", batch_data(bucket_time, [msg_late]))
+            self.wait_until(lambda: self.num_active(nodes[0], bucket_time) == 1)
+        assert_equal(self.peer_state(nodes[0])['misbehaving'], misbehaving)
+
 
 if __name__ == '__main__':
     SmsgSyncTest().main()
