@@ -42,7 +42,7 @@ class SmsgDifficultyTest(ParticlTestFramework):
 
         assert_equal(CARRY_DIFFICULTY, 0x1eff0010)
         far_target = '%064x' % (0xffff << 216)
-        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 0})
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target})
         self.stakeBlocks(17)
         for node in nodes:
             assert_equal(self.tip_smsg_difficulty(node), CARRY_DIFFICULTY)
@@ -77,11 +77,34 @@ class SmsgDifficultyTest(ParticlTestFramework):
         assert_equal(ro['result'], 'Sent.')
         nodes[1].smsgoptions('set', 'maxSendWork', 0)
 
-        self.log.info('The staker stops hardening the difficulty past smsgmaxdifficulty times the floor work')
+        self.log.info('The staker walks a vote on another copy of the scale back to the copy holding the floor, within smsgmaxdifficulty times the floor work')
         nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 31})
-        self.stakeBlocks(4)
+        for expected in (0x1f00000f, 0x1f01000e, 0x1f02000d, 0x1f02000d):
+            self.stakeBlocks(1)
+            for node in nodes:
+                assert_equal(self.tip_smsg_difficulty(node), expected)
+
+        self.log.info('The staker steps a difficulty past smsgmaxdifficulty times the floor work back toward it')
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 0})
+        self.stakeBlocks(3)
         for node in nodes:
-            assert_equal(self.tip_smsg_difficulty(node), 0x1efd0012)
+            assert_equal(self.tip_smsg_difficulty(node), 0x1eff0010)
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 31})
+        for expected in (0x1f00000f, 0x1f01000e, 0x1f02000d, 0x1f02000d):
+            self.stakeBlocks(1)
+            for node in nodes:
+                assert_equal(self.tip_smsg_difficulty(node), expected)
+
+        self.log.info('The staker steps a vote at home past smsgmaxdifficulty times the floor work back within it')
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 0})
+        self.stakeBlocks(1)
+        for node in nodes:
+            assert_equal(self.tip_smsg_difficulty(node), 0x1f01000e)
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 31})
+        for expected in (0x1f02000d, 0x1f02000d):
+            self.stakeBlocks(1)
+            for node in nodes:
+                assert_equal(self.tip_smsg_difficulty(node), expected)
 
 
 if __name__ == '__main__':

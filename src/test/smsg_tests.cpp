@@ -10,7 +10,11 @@
 #include <test/util/random.h>
 
 #include <smsg/smessage.h>
+#include <arith_uint256.h>
+#include <chainparams.h>
+#include <util/chaintype.h>
 #include <net.h>
+#include <tinyformat.h>
 #include <xxhash/xxhash.h>
 #include <smsg/crypter.h>
 #include <crypto/hmac_sha256.h>
@@ -25,6 +29,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <functional>
+#include <set>
+#include <vector>
 
 struct SmsgTestingSetup : public TestingSetup {
     SmsgTestingSetup() : TestingSetup(ChainType::MAIN, {}, true, true, true /* fParticlMode */) {
@@ -282,5 +288,91 @@ BOOST_AUTO_TEST_CASE(smsg_test)
     smsgModule.Shutdown();
 }
 #endif
+
+BOOST_AUTO_TEST_CASE(smsg_test_difficulty_vote_returns_home)
+{
+    // AdjustDifficulty's votes for two missing buckets, and for 1151 messages in the current bucket with the previous one missing
+    const int quiet{20000}, flood{-10000};
+    for (const ChainType chain : {ChainType::MAIN, ChainType::REGTEST}) {
+        const auto chain_params = CreateChainParams(*m_node.args, chain);
+        const Consensus::Params &consensus = chain_params->GetConsensus();
+        const uint32_t floor_vote{consensus.smsg_min_difficulty}, max_delta{consensus.smsg_difficulty_max_delta};
+        // The most blocks any vote from 1 to the floor needs to settle, from a sweep of every vote
+        const int max_blocks{chain == ChainType::MAIN ? 8224 : 7987};
+        const arith_uint256 far_target{arith_uint256{0xffff} << (chain == ChainType::MAIN ? 200 : 216)};
+        const uint32_t far{far_target.GetCompact()};
+
+        auto vote = [&](uint32_t last, uint32_t target, int adjust, uint32_t max_difficulty) {
+            const uint32_t next{smsg::GetNextDifficultyVote(consensus, last, target, adjust, max_difficulty)};
+            // The bounds ConnectBlock enforces on a vote
+            BOOST_REQUIRE(next >= 1 && next <= floor_vote);
+            BOOST_REQUIRE((next > last ? next - last : last - next) <= max_delta);
+            return next;
+        };
+        auto sendable = [&](uint32_t compact) {
+            arith_uint256 target;
+            target.SetCompact(compact - max_delta);
+            return target != 0 && !smsg::SendWorkAboveLimit(consensus, 127, target);
+        };
+        auto reaches_floor = [&](uint32_t compact) {
+            std::set<uint32_t> seen;
+            for (int i = 0; i <= max_blocks; ++i) {
+                if (compact == floor_vote) return true;
+                if (!seen.insert(compact).second) return false;
+                compact = vote(compact, 0, quiet, 127);
+            }
+            return false;
+        };
+        auto settles_sendable = [&](uint32_t &compact, uint32_t target, int adjust) {
+            for (int i = 0; i < max_blocks; ++i) {
+                const uint32_t next{vote(compact, target, adjust, 127)};
+                if (next == compact) {
+                    break;
+                }
+                compact = next;
+            }
+            bool usable{sendable(compact)};
+            for (int i = 0; i < 100; ++i) {
+                compact = vote(compact, target, adjust, 127);
+                usable = usable && sendable(compact);
+            }
+            return usable;
+        };
+
+        std::vector<uint32_t> starts{1};
+        for (const uint32_t exponent : {0x1d, 0x1e, 0x1f}) {
+            for (const uint32_t low : {0x000000, 0x000001, 0x00ffff, 0x010000, 0x7fffff, 0x800000, 0x800001, 0x80ffff, 0x810000, 0xffffff}) {
+                const uint32_t start{exponent << 24 | low};
+                if (start >= 1 && start <= floor_vote) {
+                    starts.push_back(start);
+                }
+            }
+        }
+        if (chain == ChainType::MAIN) {
+            // Votes released stakers can leave: a two-cycle at 256 times the floor work, and votes on the copy below the sign-bit guard
+            for (const uint32_t start : {0x1e0000ff, 0x1dff0100, 0x1e8175ae, 0x1e81007e, 0x1e8075af, 0x1e809463, 0x1e806010}) {
+                starts.push_back(start);
+            }
+        }
+
+        for (const uint32_t start : starts) {
+            BOOST_CHECK_MESSAGE(reaches_floor(start), strprintf("%08x quiet", start));
+
+            uint32_t compact{start};
+            BOOST_CHECK_MESSAGE(settles_sendable(compact, 0, flood), strprintf("%08x flood", start));
+            BOOST_CHECK_MESSAGE(reaches_floor(compact), strprintf("%08x quiet after the flood", start));
+
+            compact = start;
+            BOOST_CHECK_MESSAGE(settles_sendable(compact, far, 0), strprintf("%08x target", start));
+            BOOST_CHECK_MESSAGE(reaches_floor(compact), strprintf("%08x quiet after the target", start));
+        }
+
+        // From the floor the vote hardens toward the target until the next step would pass the cap
+        uint32_t compact{floor_vote};
+        BOOST_CHECK(settles_sendable(compact, far, 0));
+        BOOST_CHECK(compact < floor_vote);
+        BOOST_CHECK(!sendable(vote(compact, far, 0, 0)));
+    }
+}
 
 BOOST_AUTO_TEST_SUITE_END()

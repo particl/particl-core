@@ -23,6 +23,9 @@ static const size_t DEFAULT_STEALTH_LOOKAHEAD_SIZE = 5;
 //! -fallbackfee default
 static const CAmount DEFAULT_FALLBACK_FEE_PART = 20000;
 
+//! smsgmaxdifficulty when neither it nor smsgdifficultytarget is set
+static const uint32_t DEFAULT_SMSG_MAX_DIFFICULTY = 127;
+
 typedef std::map<CKeyID, CStealthKeyMetadata> StealthKeyMetaMap;
 typedef std::map<CKeyID, CExtKeyAccount*> ExtKeyAccountMap;
 typedef std::map<CKeyID, CStoredExtKey*> ExtKeyMap;
@@ -571,7 +574,7 @@ public:
 
     int64_t m_smsg_fee_rate_target = 0;
     uint32_t m_smsg_difficulty_target = 0; // 0 = auto
-    uint32_t m_smsg_max_difficulty = 127; // Multiple of the work at the minimum difficulty, 0 for no limit
+    std::optional<uint32_t> m_smsg_max_difficulty; // Multiple of the work at the minimum difficulty, 0 for no limit; unset: no limit with smsgdifficultytarget, else DEFAULT_SMSG_MAX_DIFFICULTY
     bool m_is_only_instance = true; // Set to false if spends can happen in a different wallet
 
     size_t m_rescan_stealth_v1_lookahead = DEFAULT_STEALTH_LOOKAHEAD_SIZE;
