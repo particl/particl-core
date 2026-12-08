@@ -290,6 +290,14 @@ static RPCHelpMan smsgoptions()
         }
         options.push_back(option);
 
+        option = UniValue(UniValue::VOBJ);
+        option.pushKV("name", "maxSendWork");
+        option.pushKV("value", (uint64_t)smsgModule.options.nMaxSendWork);
+        if (fDescriptions) {
+            option.pushKV("description", "Refuse to send a free message needing more than this multiple of the work at the minimum difficulty, 0 for no limit.");
+        }
+        options.push_back(option);
+
         result.pushKV("options", options);
         result.pushKV("result", "Success.");
     } else
@@ -300,10 +308,13 @@ static RPCHelpMan smsgoptions()
             return result;
         }
 
-        std::string optname = request.params[1].get_str();
+        std::string optname = ToLower(request.params[1].get_str());
+        if (optname == "maxsendwork") {
+            smsgModule.options.nMaxSendWork = GetUInt32(request.params[2]);
+            result.pushKV("set option", strprintf("maxSendWork = %u", smsgModule.options.nMaxSendWork));
+            return result;
+        }
         bool fValue = GetBool(request.params[2]);
-
-        optname = ToLower(optname);
         if (optname == "newaddressrecv") {
             smsgModule.options.fNewAddressRecv = fValue;
             result.pushKV("set option", std::string("newAddressRecv = ") + (smsgModule.options.fNewAddressRecv ? "true" : "false"));
