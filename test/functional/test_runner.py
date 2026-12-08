@@ -471,8 +471,12 @@ PARTICL_SCRIPTS_TIMING = [
     'p2p_part_loose_header_timing.py',
 ]
 
+PARTICL_SCRIPTS_LONG = [
+    'feature_part_smsg_sync.py',
+]
+
 # Place EXTENDED_SCRIPTS first since it has the 3 longest running tests
-ALL_SCRIPTS = EXTENDED_SCRIPTS + BASE_SCRIPTS + PARTICL_SCRIPTS + INSIGHT_SCRIPTS + PARTICL_SCRIPTS_EXT + PARTICL_SCRIPTS_TIMING
+ALL_SCRIPTS = EXTENDED_SCRIPTS + BASE_SCRIPTS + PARTICL_SCRIPTS + INSIGHT_SCRIPTS + PARTICL_SCRIPTS_EXT + PARTICL_SCRIPTS_TIMING + PARTICL_SCRIPTS_LONG
 
 NON_SCRIPTS = [
     # These are python files that live in the functional tests directory, but are not test scripts.
@@ -501,6 +505,7 @@ def main():
     parser.add_argument('--particl', action='store_true', help='run Particl specific tests')
     parser.add_argument('--particlext', action='store_true', help='run Particl extended tests')
     parser.add_argument('--particltiming', action='store_true', help='run Particl timing measurements, use with --withstdout to see the results')
+    parser.add_argument('--particllong', action='store_true', help='run the long Particl tests, hours each, use with --withstdout to see the reports')
     parser.add_argument('--insight', action='store_true', help='run Insight specific tests')
     parser.add_argument('--withstdout', action='store_true', help='print stdout when test passed also')
     parser.add_argument('--help', '-h', '-?', action='store_true', help='print help text and exit')
@@ -602,6 +607,8 @@ def main():
             test_list += PARTICL_SCRIPTS_EXT
         if args.particltiming:
             test_list += PARTICL_SCRIPTS_TIMING
+        if args.particllong:
+            test_list += PARTICL_SCRIPTS_LONG
 
     # Remove the test cases that the user has explicitly asked to exclude.
     if args.exclude:
