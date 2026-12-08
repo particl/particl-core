@@ -216,6 +216,7 @@ bool CHDWallet::ProcessStakingSettings(std::string &sError)
     m_reward_address = CNoDestination();
     m_smsg_fee_rate_target = 0;
     m_smsg_difficulty_target = 0;
+    m_smsg_max_difficulty = 127;
 
     UniValue json;
     if (GetSetting("stakingoptions", json)) {
@@ -283,6 +284,18 @@ bool CHDWallet::ProcessStakingSettings(std::string &sError)
                 m_smsg_difficulty_target = target.GetCompact();
             } catch (std::exception &e) {
                 AppendError(sError, "\"smsgdifficultytarget\" not valid.");
+            }
+        }
+
+        if (!json["smsgmaxdifficulty"].isNull()) {
+            try {
+                int64_t max_difficulty = json["smsgmaxdifficulty"].get_int64();
+                if (max_difficulty < 0 || max_difficulty > std::numeric_limits<uint32_t>::max()) {
+                    throw std::runtime_error("out of range");
+                }
+                m_smsg_max_difficulty = max_difficulty;
+            } catch (std::exception &e) {
+                AppendError(sError, "\"smsgmaxdifficulty\" not valid.");
             }
         }
     }
@@ -13730,6 +13743,15 @@ bool CHDWallet::CreateCoinStake(unsigned int nBits, int64_t nTime, int nBlockHei
 
             if (next_compact > consensusParams.smsg_min_difficulty) {
                 next_compact = consensusParams.smsg_min_difficulty;
+            }
+        }
+
+        if (m_smsg_max_difficulty > 0 && next_compact < last_compact) {
+            arith_uint256 floor_target, next_target;
+            floor_target.SetCompact(consensusParams.smsg_min_difficulty - consensusParams.smsg_difficulty_max_delta);
+            next_target.SetCompact(next_compact - consensusParams.smsg_difficulty_max_delta);
+            if (next_target < floor_target / m_smsg_max_difficulty) {
+                next_compact = last_compact;
             }
         }
 
