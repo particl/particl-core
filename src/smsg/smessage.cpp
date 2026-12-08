@@ -4122,13 +4122,15 @@ int CSMSG::AdjustDifficulty(int64_t time)
     LOCK(cs_smsg);
     for (auto bucket_time : bucket_times) {
         auto it = buckets.find(bucket_time);
-        if (it != buckets.end()) {
-            if (it->second.nActive > excessive_messages) {
-                rv += -1 * 10000 * float(it->second.nActive / excessive_messages);
-            } else
-            if (it->second.nActive < few_messages) {
-                rv += 1 * 10000;
-            }
+        // A bucket that doesn't exist holds no messages, so a quiet network eases back toward the floor
+        if (it == buckets.end()) {
+            rv += 1 * 10000;
+        } else
+        if (it->second.nActive > excessive_messages) {
+            rv += -1 * 10000 * float(it->second.nActive / excessive_messages);
+        } else
+        if (it->second.nActive < few_messages) {
+            rv += 1 * 10000;
         }
     }
 

@@ -48,6 +48,28 @@ BOOST_AUTO_TEST_CASE(smsg_test_xxhash)
     XXH32_freeState(state);
 }
 
+BOOST_AUTO_TEST_CASE(smsg_test_adjust_difficulty)
+{
+    const bool was_enabled = smsg::fSecMsgEnabled;
+    smsg::fSecMsgEnabled = true;
+    const int64_t bucket_time = 1800000000 - 1800000000 % smsg::SMSG_BUCKET_LEN;
+    const int64_t prev_bucket_time = bucket_time - smsg::SMSG_BUCKET_LEN;
+    const int64_t now = bucket_time + 1;
+    smsgModule.buckets.clear();
+
+    // Neither bucket exists: both count as holding few messages
+    BOOST_CHECK_EQUAL(smsgModule.AdjustDifficulty(now), 20000);
+    smsgModule.buckets[bucket_time].nActive = 300;
+    BOOST_CHECK_EQUAL(smsgModule.AdjustDifficulty(now), 10000);
+    smsgModule.buckets[prev_bucket_time].nActive = 300;
+    BOOST_CHECK_EQUAL(smsgModule.AdjustDifficulty(now), 0);
+    smsgModule.buckets[bucket_time].nActive = 600;
+    BOOST_CHECK_EQUAL(smsgModule.AdjustDifficulty(now), -10000);
+
+    smsgModule.buckets.clear();
+    smsg::fSecMsgEnabled = was_enabled;
+}
+
 BOOST_AUTO_TEST_CASE(smsg_test_ckeyId_inits_null)
 {
     CKeyID k;
