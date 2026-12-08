@@ -324,6 +324,8 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         ++it;
                     }
                 }
+                pnode->smsgData.m_listed_unwanted.erase(pnode->smsgData.m_listed_unwanted.begin(),
+                                                        pnode->smsgData.m_listed_unwanted.lower_bound(cutoffTime));
                 // A bucket past retention can't be listed, so its request can't be answered
                 const int64_t show_cutoff = now - SMSG_RETENTION;
                 for (auto it = pnode->smsgData.m_show_requested.begin(); it != pnode->smsgData.m_show_requested.end(); ) {
@@ -1464,7 +1466,7 @@ void CSMSG::ShowFundingTxns(UniValue &result)
     result.pushKV("txns", txns);
 };
 
-//! An smsgHave or smsgMsg for a bucket this node asked the peer for in a smsgShow or smsgWant, read without consuming the payload
+//! An smsgHave or smsgMsg for a bucket this node asked the peer for in a smsgShow or smsgWant, or the first smsgWant for a bucket it listed to the peer, read without consuming the payload
 static bool IsRequestedAnswer(const SecMsgNode &peer, const std::string &command, Span<const unsigned char> raw) EXCLUSIVE_LOCKS_REQUIRED(peer.cs_smsg_net)
 {
     size_t offset;
@@ -1473,6 +1475,9 @@ static bool IsRequestedAnswer(const SecMsgNode &peer, const std::string &command
     } else
     if (command == SMSGMsgType::MSG) {
         offset = 4;
+    } else
+    if (command == SMSGMsgType::WANT) {
+        offset = 0;
     } else {
         return false;
     }
@@ -1513,6 +1518,9 @@ static bool IsRequestedAnswer(const SecMsgNode &peer, const std::string &command
     const int64_t bucket_time = static_cast<int64_t>(ReadLE64(raw.data() + header + offset));
     if (command == SMSGMsgType::HAVE) {
         return peer.m_show_requested.count(bucket_time) > 0;
+    }
+    if (command == SMSGMsgType::WANT) {
+        return peer.m_listed_unwanted.count(bucket_time) > 0;
     }
     return peer.m_want_requested.count(bucket_time) > 0;
 }
@@ -1597,6 +1605,10 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             } else {
                 SmsgMisbehaving(pfrom, 100);
             }
+            // As for a lock that times out: the peer ignores this node too, and its locks on it cost no points meanwhile
+            std::vector<uint8_t> vchIgnore(8);
+            memput_int64_le(&vchIgnore[0], pfrom->smsgData.ignoreUntil);
+            m_node->connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(SMSGMsgType::IGNORING, vchIgnore));
             return SMSG_GENERAL_ERROR;
         }
     }
@@ -1782,6 +1794,7 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
             {
                 LOCK(pfrom->smsgData.cs_smsg_net);
                 pfrom->smsgData.m_buckets_last_shown[time] = now;
+                pfrom->smsgData.m_listed_unwanted.insert(time);
             }
 
             m_node->connman->PushMessage(pfrom,
@@ -1858,6 +1871,10 @@ int CSMSG::ReceiveData(PeerManager *peerLogic, CNode *pfrom, const std::string &
         }
 
         int64_t time = memget_int64_le(&vchData[0]);
+        {
+            LOCK(pfrom->smsgData.cs_smsg_net);
+            pfrom->smsgData.m_listed_unwanted.erase(time);
+        }
         uint32_t nBunch = 0;
 
         {

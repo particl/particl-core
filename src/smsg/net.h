@@ -8,6 +8,8 @@
 #include <sync.h>
 #include <threadsafety.h>
 
+#include <set>
+
 const uint32_t SMSG_RCVCOUNT_REDUCE = 200;
 
 namespace SMSGMsgType {
@@ -46,6 +48,8 @@ public:
     int m_version = 0;
     std::map<int64_t, PeerBucket> m_buckets GUARDED_BY(cs_smsg_net);
     std::map<int64_t, int64_t> m_buckets_last_shown;
+    //! Buckets this node listed to the peer and the peer has not sent a smsgWant for since: that one smsgWant answers the listing
+    std::set<int64_t> m_listed_unwanted GUARDED_BY(cs_smsg_net);
     //! Buckets this node sent the peer a smsgShow for, by bucket time: a smsgHave is only taken for one of these
     std::map<int64_t, int64_t> m_show_requested GUARDED_BY(cs_smsg_net);
     //! Buckets this node sent the peer a smsgWant for, and how many asked messages it has not delivered yet: a smsgMsg is only taken for these

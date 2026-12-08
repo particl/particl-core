@@ -301,6 +301,29 @@ class SmsgSyncTest(ParticlTestFramework):
             self.wait_until(lambda: self.num_active(nodes[0], bucket_time) == 1)
         assert_equal(self.peer_state(nodes[0])['misbehaving'], misbehaving)
 
+        self.log.info('The first smsgWant for a bucket the node listed to the peer is not counted against its rate limit')
+        self.restart_node(0, extra_args=self.extra_args[0] + ['-smsgmaxreceive=8'])
+        peer = nodes[0].add_p2p_connection(SmsgPeer())
+        self.wait_until(lambda: len(nodes[0].smsgpeers()) == 1 and nodes[0].smsgpeers()[0]['version'] == SMSG_VERSION)
+        peer.send_smsg("smsgShow", struct.pack("<Iq", 1, bucket_time))
+        peer.wait_until(lambda: any(d[:8] == struct.pack("<q", bucket_time) for d in peer.smsg_received["smsgHave"]))
+        counted = self.peer_state(nodes[0])['receivecounter']
+        peer.send_smsg("smsgWant", have_data(bucket_time, [msg_late]))
+        peer.wait_until(lambda: len(peer.smsg_received["smsgMsg"]) == 1)
+        # The counter only decays meanwhile
+        assert self.peer_state(nodes[0])['receivecounter'] <= counted
+
+        self.log.info('A repeated smsgWant is counted, and the rate limit tells the peer it is ignored')
+        with nodes[0].assert_debug_log(expected_msgs=['exceeded rate limit']):
+            for _ in range(20):
+                if peer.received("smsgIgnore"):
+                    break
+                peer.send_smsg("smsgWant", have_data(bucket_time, [msg_late]))
+                peer.sync_with_ping()
+        ignored = peer.received("smsgIgnore")
+        assert_equal(len(ignored), 1)
+        assert struct.unpack("<q", ignored[0][:8])[0] > int(time.time())
+
 
 if __name__ == '__main__':
     SmsgSyncTest().main()
