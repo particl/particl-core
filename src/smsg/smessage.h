@@ -35,6 +35,11 @@ typedef int64_t NodeId;
 
 extern RecursiveMutex cs_main;
 
+class arith_uint256;
+namespace Consensus {
+struct Params;
+} // namespace Consensus
+
 namespace smsg {
 
 const int SMSG_VERSION = 1;
@@ -489,6 +494,10 @@ struct ScanKeys
     //! Wallets that were locked when the keys were copied
     std::vector<std::shared_ptr<wallet::CWallet>> locked_wallets;
 };
+
+bool SendWorkAboveLimit(const Consensus::Params &consensus, uint32_t max_send_work, const arith_uint256 &target);
+//! max_difficulty: multiple of the work at the minimum difficulty senders may need, 0 for no limit
+uint32_t GetNextDifficultyVote(const Consensus::Params &consensus, uint32_t last_compact, uint32_t target_compact, int auto_adjust, uint32_t max_difficulty);
 
 class CSMSG
 {

@@ -4454,20 +4454,84 @@ int CSMSG::Validate(const SecureMessage *psmsg, const uint8_t *pPayload, uint32_
     return rv;
 };
 
-/** Proof of work and checksum
-  * May run in a thread, if shutdown detected, return.
-  */
-static bool SendWorkAboveLimit(uint32_t max_send_work, const arith_uint256 &target)
+bool SendWorkAboveLimit(const Consensus::Params &consensus, uint32_t max_send_work, const arith_uint256 &target)
 {
     if (max_send_work == 0) {
         return false;
     }
-    const Consensus::Params &consensus_params = Params().GetConsensus();
     arith_uint256 floor_target;
-    floor_target.SetCompact(consensus_params.smsg_min_difficulty - consensus_params.smsg_difficulty_max_delta);
+    floor_target.SetCompact(consensus.smsg_min_difficulty - consensus.smsg_difficulty_max_delta);
     return target < floor_target / max_send_work;
 }
 
+uint32_t GetNextDifficultyVote(const Consensus::Params &consensus, uint32_t last_compact, uint32_t target_compact, int auto_adjust, uint32_t max_difficulty)
+{
+    uint32_t next_compact = target_compact;
+    if (target_compact == 0) {
+        next_compact = last_compact;
+        if (auto_adjust > 0 && last_compact != consensus.smsg_min_difficulty) {
+            next_compact += auto_adjust;
+        } else
+        if (auto_adjust < 0) {
+            next_compact += auto_adjust;
+        }
+    }
+
+    // Keeps d - max_delta above the mantissa's sign bit, where the decoded target falls to zero and then jumps back to the easiest
+    if (consensus.smsg_min_difficulty & 0x00800000) {
+        uint32_t hardest = (consensus.smsg_min_difficulty & 0xff000000) | 0x00810000;
+        if (next_compact < hardest) {
+            next_compact = hardest;
+        }
+    }
+
+    if (last_compact != next_compact) {
+        uint32_t delta;
+        if (last_compact > next_compact) {
+            delta = last_compact - next_compact;
+            if (delta > consensus.smsg_difficulty_max_delta) {
+                next_compact = last_compact - consensus.smsg_difficulty_max_delta;
+            }
+        } else {
+            delta = next_compact - last_compact;
+            if (delta > consensus.smsg_difficulty_max_delta) {
+                next_compact = last_compact + consensus.smsg_difficulty_max_delta;
+            }
+        }
+
+        if (next_compact > consensus.smsg_min_difficulty) {
+            next_compact = consensus.smsg_min_difficulty;
+        }
+    }
+
+    if (max_difficulty > 0) {
+        const uint32_t max_delta = consensus.smsg_difficulty_max_delta;
+        // The compact scale starts over at each exponent and again past the mantissa's sign bit, only the floor's own copy is home
+        const uint32_t home_copy = (consensus.smsg_min_difficulty - max_delta) & 0xff800000;
+        auto at_home = [&](uint32_t vote) {
+            const uint32_t send_compact = vote - max_delta;
+            if ((send_compact & 0xff800000) != home_copy) {
+                return false;
+            }
+            arith_uint256 target;
+            target.SetCompact(send_compact);
+            return target != 0 && !SendWorkAboveLimit(consensus, max_difficulty, target);
+        };
+        if (!at_home(next_compact)) {
+            if (at_home(last_compact)) {
+                next_compact = last_compact;
+            } else {
+                // Holding off home never ends, the way back may pass votes nobody can send at
+                next_compact = std::min(last_compact + max_delta, consensus.smsg_min_difficulty);
+            }
+        }
+    }
+    return next_compact;
+}
+
+/** Proof of work and checksum
+  * May run in a thread, if shutdown detected, return.
+  */
 int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
 {
     int64_t nStart = GetTimeMillis();
@@ -4484,7 +4548,7 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
     LOCK(cs_main);
     target_difficulty.SetCompact(particl::GetSmsgDifficulty(*m_node->chainman, psmsg->timestamp));
     }
-    if (SendWorkAboveLimit(options.nMaxSendWork, target_difficulty)) {
+    if (SendWorkAboveLimit(Params().GetConsensus(), options.nMaxSendWork, target_difficulty)) {
         LogPrint(BCLog::SMSG, "%s: Difficulty above maxSendWork %u.\n", __func__, options.nMaxSendWork);
         return SMSG_DIFFICULTY_ABOVE_LIMIT;
     }
@@ -4945,7 +5009,7 @@ int CSMSG::Send(CKeyID &addressFrom, CKeyID &addressTo, std::string &message,
             LOCK(cs_main);
             target.SetCompact(particl::GetSmsgDifficulty(*m_node->chainman, smsg.timestamp));
         }
-        if (SendWorkAboveLimit(options.nMaxSendWork, target)) {
+        if (SendWorkAboveLimit(Params().GetConsensus(), options.nMaxSendWork, target)) {
             sError = GetString(SMSG_DIFFICULTY_ABOVE_LIMIT);
             return errorN(SMSG_DIFFICULTY_ABOVE_LIMIT, "%s: %s.", __func__, sError);
         }
