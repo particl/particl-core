@@ -354,7 +354,7 @@ struct SendOptions {
     int payload_format_version{0};
     int compression{-1};
     CPubKey pkTo;
-    bool bound_version{false};
+    bool header_signed{false};
 };
 
 struct MessageInfo {
