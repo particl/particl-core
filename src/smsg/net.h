@@ -55,10 +55,12 @@ public:
     size_t m_kept_tokens GUARDED_BY(cs_smsg_net) = 0;
 
     //! A lock this peer held on the bucket has ended: its asked messages are no longer in flight
-    void ReturnWanted(int64_t bucket_time, uint32_t n) {
+    void ReturnWanted(int64_t bucket_time, uint32_t n, bool keep_allowance = false) {
         LOCK(cs_smsg_net);
         m_num_want_sent = n < m_num_want_sent ? m_num_want_sent - n : 0;
-        m_want_requested.erase(bucket_time);
+        if (!keep_allowance) {
+            m_want_requested.erase(bucket_time);
+        }
     }
 
     //! 100 points wear off over one bantime

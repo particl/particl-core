@@ -358,7 +358,8 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                         continue;
                     }
 
-                    pnode->smsgData.ReturnWanted(ended.m_bucket, ended.m_wanted);
+                    // Only a lock whose empty bucket the tick removed ends untimed: its answer may still be on the way
+                    pnode->smsgData.ReturnWanted(ended.m_bucket, ended.m_wanted, /*keep_allowance=*/!ended.m_timed_out);
                     if (!ended.m_timed_out) {
                         break;
                     }
