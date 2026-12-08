@@ -39,6 +39,7 @@ Notes:
 #include <node/blockstorage.h>
 #include <node/context.h>
 #include <random.h>
+#include <shutdown.h>
 #include <smsg/crypter.h>
 #include <smsg/db.h>
 #include <streams.h>
@@ -590,6 +591,7 @@ const char *GetString(size_t errorCode)
         case SMSG_DUPLICATE_MSG:                        return "Duplicate message";
         case SMSG_PAID_TTL_TOO_SHORT:                   return "Paid message time to live too short";
         case SMSG_DIFFICULTY_ABOVE_LIMIT:               return "Difficulty above maxSendWork";
+        case SMSG_DIFFICULTY_TARGET_ZERO:               return "Difficulty target is zero";
         default:
             return "Unknown error";
     }
@@ -4567,6 +4569,11 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
     LOCK(cs_main);
     target_difficulty.SetCompact(particl::GetSmsgDifficulty(*m_node->chainman, psmsg->timestamp));
     }
+    // No hash meets a zero target, and with maxSendWork at 0 nothing else would end the search
+    if (target_difficulty == 0) {
+        LogPrint(BCLog::SMSG, "%s: Difficulty target is zero.\n", __func__);
+        return SMSG_DIFFICULTY_TARGET_ZERO;
+    }
     if (SendWorkAboveLimit(Params().GetConsensus(), options.nMaxSendWork, target_difficulty)) {
         LogPrint(BCLog::SMSG, "%s: Difficulty above maxSendWork %u.\n", __func__, options.nMaxSendWork);
         return SMSG_DIFFICULTY_ABOVE_LIMIT;
@@ -4575,9 +4582,12 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
     unsigned char header_buffer[SMSG_HDR_LEN];
     psmsg->WriteHeader(header_buffer);
 
+    // Shutdown joins the RPC workers before it disables SMSG, so a send hashed inside an RPC call checks for the request itself
+    auto stop_requested = []() { return !fSecMsgEnabled || ShutdownRequested(); };
+
     // Break for HMAC_CTX_cleanup
     for (;;) {
-        if (!fSecMsgEnabled) {
+        if (stop_requested()) {
            break;
         }
         uint32_t tmp_le = htole32(nonce);
@@ -4605,7 +4615,7 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
         nonce++;
     }
 
-    if (!fSecMsgEnabled) {
+    if (stop_requested()) {
         LogPrint(BCLog::SMSG, "%s: Stopped, shutdown detected.\n", __func__);
         return SMSG_SHUTDOWN_DETECTED;
     }
@@ -5027,6 +5037,10 @@ int CSMSG::Send(CKeyID &addressFrom, CKeyID &addressTo, std::string &message,
         {
             LOCK(cs_main);
             target.SetCompact(particl::GetSmsgDifficulty(*m_node->chainman, smsg.timestamp));
+        }
+        if (target == 0) {
+            sError = GetString(SMSG_DIFFICULTY_TARGET_ZERO);
+            return errorN(SMSG_DIFFICULTY_TARGET_ZERO, "%s: %s.", __func__, sError);
         }
         if (SendWorkAboveLimit(Params().GetConsensus(), options.nMaxSendWork, target)) {
             sError = GetString(SMSG_DIFFICULTY_ABOVE_LIMIT);

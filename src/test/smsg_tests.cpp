@@ -19,6 +19,7 @@
 #include <crypto/sha512.h>
 #include <secp256k1.h>
 #include <secp256k1_ecdh.h>
+#include <shutdown.h>
 #ifdef ENABLE_WALLET
 #include <wallet/hdwallet.h>
 #endif
@@ -67,6 +68,25 @@ BOOST_AUTO_TEST_CASE(smsg_test_adjust_difficulty)
     BOOST_CHECK_EQUAL(smsgModule.AdjustDifficulty(now), -10000);
 
     smsgModule.buckets.clear();
+    smsg::fSecMsgEnabled = was_enabled;
+}
+
+BOOST_AUTO_TEST_CASE(smsg_test_sethash_stops_on_shutdown)
+{
+    const bool was_enabled = smsg::fSecMsgEnabled;
+    smsg::fSecMsgEnabled = true;
+    smsg::SecureMessage smsg(false, 1);
+    smsg.timestamp = GetTime();
+    smsg.nPayload = 32;
+    smsg.pPayload = new uint8_t[smsg.nPayload];
+    memset(smsg.pPayload, 0, smsg.nPayload);
+
+    BOOST_REQUIRE(InitShutdownState());
+    StartShutdown();
+    BOOST_CHECK_EQUAL(smsgModule.SetHash(&smsg, smsg.pPayload, smsg.nPayload), smsg::SMSG_SHUTDOWN_DETECTED);
+    AbortShutdown();
+    BOOST_CHECK_EQUAL(smsgModule.SetHash(&smsg, smsg.pPayload, smsg.nPayload), smsg::SMSG_NO_ERROR);
+
     smsg::fSecMsgEnabled = was_enabled;
 }
 
