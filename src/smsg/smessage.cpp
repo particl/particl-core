@@ -347,6 +347,8 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
             }
         }
 
+        // Ignores as they were before this pass: a peer that sets one here still pays for its other locks
+        std::map<NodeId, int64_t> ignored_until;
         for (const auto &ended : vEndedLocks) {
             NodeId nPeerId = ended.m_peer;
             if (ended.m_timed_out) {
@@ -369,7 +371,7 @@ void ThreadSecureMsg(smsg::CSMSG *smsg_module)
                     {
                         LOCK(pnode->smsgData.cs_smsg_net);
                         // Its answers are dropped while it is ignored
-                        if (now < pnode->smsgData.ignoreUntil) {
+                        if (now < ignored_until.try_emplace(nPeerId, pnode->smsgData.ignoreUntil).first->second) {
                             LogPrint(BCLog::SMSG, "Peer %d is ignored, no penalty for the lock.\n", nPeerId);
                             break;
                         }

@@ -157,10 +157,16 @@ class SmsgSyncTest(ParticlTestFramework):
     def num_stored(self, node):
         return node.smsgbuckets()['total']['messages']
 
-    def request(self, node, peer, bucket_time, listed, expect_wanted):
+    def num_active(self, node, bucket_time):
+        for bucket in node.smsgbuckets()['buckets']:
+            if bucket['bucket'] == str(bucket_time):
+                return int(bucket['active messages'])
+        return 0
+
+    def request(self, node, peer, bucket_time, listed, expect_wanted, claimed=None):
         """Announce the bucket, answer the node's smsgShow with a listing, wait for its smsgWant"""
         peer.clear()
-        peer.send_smsg("smsgInv", inv_data(bucket_time, len(listed)))
+        peer.send_smsg("smsgInv", inv_data(bucket_time, len(listed) if claimed is None else claimed))
         peer.wait_until(lambda: any(bucket_time in shown_buckets(d) for d in peer.smsg_received["smsgShow"]))
         peer.send_smsg("smsgHave", have_data(bucket_time, listed))
         expected = set(msg_token(raw) for raw in expect_wanted)
@@ -236,11 +242,14 @@ class SmsgSyncTest(ParticlTestFramework):
         assert_equal(self.peer_state(nodes[0])['ignoreuntil'], 0)
 
         self.log.info('A lock that times out while the peer is ignored costs no points')
-        bucket_time, (msg_e,) = self.make_messages(nodes[1], address1, 1)
+        bucket_time, (msg_held, msg_e) = self.make_messages(nodes[1], address1, 2)
         self.restart_node(0, extra_args=self.extra_args[0])
+        # An empty bucket is removed before its lock can time out
+        nodes[0].smsgimport(msg_held.hex(), {'submitmsg': True})
         peer = nodes[0].add_p2p_connection(SmsgPeer())
         self.wait_until(lambda: len(nodes[0].smsgpeers()) == 1 and nodes[0].smsgpeers()[0]['version'] == SMSG_VERSION)
-        self.request(nodes[0], peer, bucket_time, [msg_e], [msg_e])
+        # The node only asks for a listing of a bucket the peer claims more active messages in
+        self.request(nodes[0], peer, bucket_time, [msg_e], [msg_e], claimed=self.num_active(nodes[0], bucket_time) + 1)
         for i in range(5):
             peer.send_smsg("smsgMsg", batch_data(bucket_time - BUCKET_LEN, [msg_e]))
         self.wait_until(lambda: self.peer_state(nodes[0])['ignoreuntil'] > 0)
