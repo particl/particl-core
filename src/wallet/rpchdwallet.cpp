@@ -7331,7 +7331,7 @@ static RPCHelpMan walletsettings()
                 "  \"rewardaddress\"             (string, optional, default=none) An address which the user portion of the block reward gets sent to.\n"
                 "  \"smsgfeeratetarget\"         (amount, optional, default=0) If non-zero an amount to move the smsgfeerate towards.\n"
                 "  \"smsgdifficultytarget\"      (string, optional, default=0) A 32 byte hex value to move the smsgdifficulty towards.\n"
-                "  \"smsgmaxdifficulty\"         (int, optional, default=127) Don't move the smsgdifficulty past this multiple of the work at the minimum difficulty, 0 for no limit.\n"
+                "  \"smsgmaxdifficulty\"         (int, optional, default=127, or no limit when smsgdifficultytarget is set) Keep the smsgdifficulty vote within this multiple of the work at the minimum difficulty, stepping back toward the minimum difficulty when outside it, 0 for no limit.\n"
                 "}\n"
                 "\"stakelimit\" {\n"
                 "  \"height\"                    (int, optional, default=0) Prevent staking above chain height, used in functional testing.\n"

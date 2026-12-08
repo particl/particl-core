@@ -235,7 +235,7 @@ bool CHDWallet::ProcessStakingSettings(std::string &sError)
     m_reward_address = CNoDestination();
     m_smsg_fee_rate_target = 0;
     m_smsg_difficulty_target = 0;
-    m_smsg_max_difficulty = 127;
+    m_smsg_max_difficulty.reset();
 
     UniValue json;
     if (GetSetting("stakingoptions", json)) {
@@ -13893,54 +13893,14 @@ bool CHDWallet::CreateCoinStake(unsigned int nBits, int64_t nTime, int nBlockHei
             txPrevCoinstake->GetSmsgDifficulty(last_compact);
         }
 
+        int auto_adjust = 0;
         if (m_smsg_difficulty_target == 0) {
-            next_compact = last_compact;
-            int auto_adjust = smsgModule.AdjustDifficulty(nTime);
-            if (auto_adjust > 0 && last_compact != consensusParams.smsg_min_difficulty) {
-                next_compact += auto_adjust;
-            } else
-            if (auto_adjust < 0) {
-                next_compact += auto_adjust;
-            }
+            auto_adjust = smsgModule.AdjustDifficulty(nTime);
         }
-
-        // Keeps d - max_delta above the mantissa's sign bit, where the decoded target falls to zero and then jumps back to the easiest
-        if (consensusParams.smsg_min_difficulty & 0x00800000) {
-            uint32_t hardest = (consensusParams.smsg_min_difficulty & 0xff000000) | 0x00810000;
-            if (next_compact < hardest) {
-                next_compact = hardest;
-            }
-        }
+        const uint32_t max_difficulty = m_smsg_max_difficulty.value_or(m_smsg_difficulty_target == 0 ? DEFAULT_SMSG_MAX_DIFFICULTY : 0);
+        next_compact = smsg::GetNextDifficultyVote(consensusParams, last_compact, m_smsg_difficulty_target, auto_adjust, max_difficulty);
 
         uint32_t test_compact;
-        if (last_compact != next_compact) {
-
-            uint32_t delta;
-            if (last_compact > next_compact) {
-                delta = last_compact - next_compact;
-                if (delta > consensusParams.smsg_difficulty_max_delta) {
-                    next_compact = last_compact - consensusParams.smsg_difficulty_max_delta;
-                }
-            } else {
-                delta = next_compact - last_compact;
-                if (delta > consensusParams.smsg_difficulty_max_delta) {
-                    next_compact = last_compact + consensusParams.smsg_difficulty_max_delta;
-                }
-            }
-
-            if (next_compact > consensusParams.smsg_min_difficulty) {
-                next_compact = consensusParams.smsg_min_difficulty;
-            }
-        }
-
-        if (m_smsg_max_difficulty > 0 && next_compact < last_compact) {
-            arith_uint256 floor_target, next_target;
-            floor_target.SetCompact(consensusParams.smsg_min_difficulty - consensusParams.smsg_difficulty_max_delta);
-            next_target.SetCompact(next_compact - consensusParams.smsg_difficulty_max_delta);
-            if (next_target < floor_target / m_smsg_max_difficulty) {
-                next_compact = last_compact;
-            }
-        }
 
         std::vector<uint8_t> vSmsgDifficulty(5), &vData = *txNew.vpout[0]->GetPData();
         vSmsgDifficulty[0] = DO_SMSG_DIFFICULTY;
