@@ -694,22 +694,32 @@ int CSMSG::BuildBucketSet()
                 continue;
             }
 
+            std::error_code ec;
+            const uintmax_t file_size = fs::file_size(itd->path(), ec);
+            long int truncate_at = -1;
             for (;;) {
                 long int ofs = ftell(fp);
                 SecMsgToken token;
                 token.offset = ofs;
                 errno = 0;
-                if (fread(header_buffer, sizeof(uint8_t), SMSG_HDR_LEN, fp) != (size_t)SMSG_HDR_LEN) {
+                const size_t header_read = fread(header_buffer, sizeof(uint8_t), SMSG_HDR_LEN, fp);
+                if (header_read != (size_t)SMSG_HDR_LEN) {
                     if (errno != 0) {
                         LogPrintf("fread header failed: %s\n", SysErrorString(errno));
-                    } else {
-                        //LogPrintf("End of file.\n");
+                    } else
+                    if (header_read > 0) {
+                        truncate_at = ofs;
                     }
                     break;
                 }
                 smsg.set(header_buffer);
                 if (smsg.nPayload > SMSG_MAX_MSG_WORST_PAID) {
                     LogPrintf("Invalid payload size %u in %s, ignoring the rest of the file.\n", smsg.nPayload, fileName);
+                    break;
+                }
+                // A record cut short by a crash in Store: the next Store would append inside it
+                if (!ec && ofs >= 0 && uintmax_t(ofs) + SMSG_HDR_LEN + smsg.nPayload > file_size) {
+                    truncate_at = ofs;
                     break;
                 }
                 token.timestamp = smsg.timestamp;
@@ -738,6 +748,13 @@ int CSMSG::BuildBucketSet()
             }
 
             fclose(fp);
+            if (truncate_at >= 0) {
+                LogPrintf("Truncating %s at %d, its last message is incomplete.\n", fileName, truncate_at);
+                fs::resize_file(itd->path(), truncate_at, ec);
+                if (ec) {
+                    LogPrintf("Error truncating %s: %s\n", fileName, ec.message());
+                }
+            }
             bucket.hashBucket(fileTime);
             nTokenSetSize = tokenSet.size();
         } // cs_smsg
