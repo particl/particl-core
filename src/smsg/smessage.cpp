@@ -4724,6 +4724,10 @@ int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID 
         if (GetLocalKey(ckidFrom, keyFrom) != 0) {
             return errorN(SMSG_UNKNOWN_KEY_FROM, "%s: Could not get private key for addressFrom.", __func__);
         }
+        // A 2.3 decoder only accepts the recovery byte of a compressed key
+        if (smsg.IsHeaderSignedVersion() && !keyFrom.IsCompressed()) {
+            return errorN(SMSG_UNKNOWN_VERSION, "%s: Version 2.3 needs a compressed key for addressFrom.", __func__);
+        }
 
         // Sign the plaintext
         std::vector<uint8_t> vchSignature(65);
