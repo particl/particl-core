@@ -64,6 +64,19 @@ class SmsgDifficultyTest(ParticlTestFramework):
         assert_equal(len(peers), 1)
         assert_equal(peers[0]['misbehaving'], 0)
 
+        # The sender hashes to 0x1efe0011, about 30.5 times the work of the regtest floor's 0x1f0f0000
+        self.log.info('Free messages needing more than maxSendWork times the floor work are refused before hashing')
+        nodes[1].smsgoptions('set', 'maxSendWork', 30)
+        assert_equal([o['value'] for o in nodes[1].smsgoptions('list')['options'] if o['name'] == 'maxSendWork'], [30])
+        for options in ({}, {'submitmsg': False}):
+            ro = nodes[1].smsgsend(address1, address0, 'Refused', False, 1, False, options)
+            assert_equal(ro['result'], 'Send failed.')
+            assert_equal(ro['error'], 'Difficulty above maxSendWork')
+        nodes[1].smsgoptions('set', 'maxSendWork', '31')
+        ro = nodes[1].smsgsend(address1, address0, 'Allowed')
+        assert_equal(ro['result'], 'Sent.')
+        nodes[1].smsgoptions('set', 'maxSendWork', 0)
+
 
 if __name__ == '__main__':
     SmsgDifficultyTest().main()

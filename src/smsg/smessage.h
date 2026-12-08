@@ -77,7 +77,8 @@ enum SecureMessageCodes {
     SMSG_FUND_DATA_NOT_FOUND,
     SMSG_BATCH_NOT_INITIALISED,
     SMSG_DUPLICATE_MSG,
-    SMSG_PAID_TTL_TOO_SHORT
+    SMSG_PAID_TTL_TOO_SHORT,
+    SMSG_DIFFICULTY_ABOVE_LIMIT
 };
 
 const uint32_t SMSG_HDR_LEN        = 108;               // length of unencrypted header, 4 + 4 + 2 + 1 + 8 + 4 + 16 + 33 + 32 + 4
@@ -298,12 +299,14 @@ public:
         fNewAddressAnon     = true;
         fScanIncoming       = false;
         fAddReceivedPubkeys = true;
+        nMaxSendWork        = 0;
     }
 
     bool fNewAddressRecv;
     bool fNewAddressAnon;
     bool fScanIncoming;
     bool fAddReceivedPubkeys;
+    uint32_t nMaxSendWork; // Multiple of the work at the minimum difficulty a free message may need, 0 for no limit
 };
 
 class SecMsgStored
