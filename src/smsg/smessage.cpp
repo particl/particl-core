@@ -586,6 +586,7 @@ const char *GetString(size_t errorCode)
         case SMSG_BATCH_NOT_INITIALISED:                return "Batch not initialised";
         case SMSG_DUPLICATE_MSG:                        return "Duplicate message";
         case SMSG_PAID_TTL_TOO_SHORT:                   return "Paid message time to live too short";
+        case SMSG_DIFFICULTY_ABOVE_LIMIT:               return "Difficulty above maxSendWork";
         default:
             return "Unknown error";
     }
@@ -4455,6 +4456,17 @@ int CSMSG::Validate(const SecureMessage *psmsg, const uint8_t *pPayload, uint32_
 /** Proof of work and checksum
   * May run in a thread, if shutdown detected, return.
   */
+static bool SendWorkAboveLimit(uint32_t max_send_work, const arith_uint256 &target)
+{
+    if (max_send_work == 0) {
+        return false;
+    }
+    const Consensus::Params &consensus_params = Params().GetConsensus();
+    arith_uint256 floor_target;
+    floor_target.SetCompact(consensus_params.smsg_min_difficulty - consensus_params.smsg_difficulty_max_delta);
+    return target < floor_target / max_send_work;
+}
+
 int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
 {
     int64_t nStart = GetTimeMillis();
@@ -4470,6 +4482,10 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
     {
     LOCK(cs_main);
     target_difficulty.SetCompact(particl::GetSmsgDifficulty(*m_node->chainman, psmsg->timestamp));
+    }
+    if (SendWorkAboveLimit(options.nMaxSendWork, target_difficulty)) {
+        LogPrint(BCLog::SMSG, "%s: Difficulty above maxSendWork %u.\n", __func__, options.nMaxSendWork);
+        return SMSG_DIFFICULTY_ABOVE_LIMIT;
     }
 
     unsigned char header_buffer[SMSG_HDR_LEN];
@@ -4921,6 +4937,17 @@ int CSMSG::Send(CKeyID &addressFrom, CKeyID &addressTo, std::string &message,
     if ((rv = Encrypt(smsg, addressFrom, addressTo, sData, opts)) != 0) {
         sError = GetString(rv);
         return errorN(rv, "%s: %s.", __func__, sError);
+    }
+    if (!fPaid) {
+        arith_uint256 target;
+        {
+            LOCK(cs_main);
+            target.SetCompact(particl::GetSmsgDifficulty(*m_node->chainman, smsg.timestamp));
+        }
+        if (SendWorkAboveLimit(options.nMaxSendWork, target)) {
+            sError = GetString(SMSG_DIFFICULTY_ABOVE_LIMIT);
+            return errorN(SMSG_DIFFICULTY_ABOVE_LIMIT, "%s: %s.", __func__, sError);
+        }
     }
 
     if (fPaid || !opts.submit_msg) {
