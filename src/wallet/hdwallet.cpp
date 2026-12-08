@@ -13878,6 +13878,14 @@ bool CHDWallet::CreateCoinStake(unsigned int nBits, int64_t nTime, int nBlockHei
             }
         }
 
+        // Keeps d - max_delta above the mantissa's sign bit, where the decoded target falls to zero and then jumps back to the easiest
+        if (consensusParams.smsg_min_difficulty & 0x00800000) {
+            uint32_t hardest = (consensusParams.smsg_min_difficulty & 0xff000000) | 0x00810000;
+            if (next_compact < hardest) {
+                next_compact = hardest;
+            }
+        }
+
         uint32_t test_compact;
         if (last_compact != next_compact) {
 
