@@ -973,6 +973,7 @@ static RPCHelpMan smsgsend()
                             {"fundmsg", RPCArg::Type::BOOL, RPCArg::Default{true}, "Fund paid message, if false message will be stashed for later funding."},
                             {"payload_format_version", RPCArg::Type::NUM, RPCArg::Default{(int)1}, "Set the format of the plaintext data which gets encrypted."},
                             {"compression", RPCArg::Type::NUM, RPCArg::Default{(int)2}, "Optionally compress plaintext data before encryption. 0: off, 1: LZ4, 2: LZ4 auto. Only takes effect if plaintext_format_version > 1."},
+                            {"smsg_version", RPCArg::Type::STR, RPCArg::Default{"2.1"}, "\"2.1\" or \"2.3\". 2.3 also signs every header field but the proof of work, and authenticates the payload size. Free messages from an address only, sent as payload_format_version 2 without compression."},
                             {"returnmsg",  RPCArg::Type::BOOL, RPCArg::Default{false}, "Return hex encoded smsg message."}
                         },
                         "options"},
@@ -1052,6 +1053,7 @@ static RPCHelpMan smsgsend()
             {"payload_format_version",       UniValueType(UniValue::VNUM)},
             {"compression",                  UniValueType(UniValue::VNUM)},
             {"returnmsg",                    UniValueType(UniValue::VBOOL)},
+            {"smsg_version",                 UniValueType(UniValue::VSTR)},
         }, true, false);
         if (!options["fromfile"].isNull()) {
             send_opts.fFromFile = options["fromfile"].get_bool();
@@ -1086,6 +1088,24 @@ static RPCHelpMan smsgsend()
         if (!options["returnmsg"].isNull()) {
             return_msg = options["returnmsg"].get_bool();
         }
+        if (!options["smsg_version"].isNull()) {
+            const std::string smsg_version = options["smsg_version"].get_str();
+            if (smsg_version == "2.3") {
+                send_opts.header_signed = true;
+            } else
+            if (smsg_version != "2.1") {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown smsg_version, expected \"2.1\" or \"2.3\".");
+            }
+        }
+        if (send_opts.header_signed &&
+            ((!options["payload_format_version"].isNull() && send_opts.payload_format_version != 2) ||
+             (!options["compression"].isNull() && send_opts.compression != 0))) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "smsg_version 2.3 is sent as payload_format_version 2 without compression.");
+        }
+    }
+
+    if (send_opts.header_signed && fPaid) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "smsg_version 2.3 is for free messages only.");
     }
 
     if (send_opts.fFromFile && fDecodeHex) {

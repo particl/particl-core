@@ -12,11 +12,17 @@
 #include <smsg/smessage.h>
 #include <xxhash/xxhash.h>
 #include <smsg/crypter.h>
+#include <crypto/hmac_sha256.h>
+#include <crypto/sha512.h>
+#include <secp256k1.h>
+#include <secp256k1_ecdh.h>
 #ifdef ENABLE_WALLET
 #include <wallet/hdwallet.h>
 #endif
 
 #include <boost/test/unit_test.hpp>
+
+#include <functional>
 
 struct SmsgTestingSetup : public TestingSetup {
     SmsgTestingSetup() : TestingSetup(CBaseChainParams::MAIN, {}, true) {
@@ -80,6 +86,48 @@ void CheckValid(smsg::SecureMessage &smsg, CKeyID &kFrom, CKeyID &kTo, bool expe
     delete[] smsg.pPayload;
     smsg.pPayload = nullptr;
     smsg.nPayload = 0;
+}
+
+//! Decrypts a message with the recipient's key, changes its plaintext and encrypts it again under a new 2.3 mac, as the recipient could
+static void Rewrap(smsg::SecureMessage &smsg, const CKey &key_to, const std::function<void(std::vector<uint8_t> &)> &change)
+{
+    secp256k1_context *ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
+    secp256k1_pubkey R;
+    uint8_t P[32];
+    const bool shared = secp256k1_ec_pubkey_parse(ctx, &R, smsg.cpkR, 33) &&
+        secp256k1_ecdh(ctx, P, &R, UCharCast(key_to.begin()), nullptr, nullptr);
+    secp256k1_context_destroy(ctx);
+    BOOST_REQUIRE(shared);
+    uint8_t hashed[64];
+    CSHA512().Write(P, 32).Finalize(hashed);
+    std::vector<uint8_t, secure_allocator<uint8_t>> key_e(hashed, hashed + 32);
+    SecMsgCrypter crypter;
+    crypter.SetKey(key_e, smsg.iv);
+    std::vector<uint8_t> plaintext, ciphertext;
+    BOOST_REQUIRE(crypter.Decrypt(smsg.pPayload, smsg.nPayload, plaintext));
+    change(plaintext);
+    BOOST_REQUIRE(crypter.Encrypt(plaintext.data(), plaintext.size(), ciphertext));
+    delete[] smsg.pPayload;
+    smsg.pPayload = new uint8_t[ciphertext.size()];
+    memcpy(smsg.pPayload, ciphertext.data(), ciphertext.size());
+    smsg.nPayload = ciphertext.size();
+    uint8_t header[smsg::SMSG_HDR_LEN];
+    smsg.WriteHeader(header);
+    CHMAC_SHA256(hashed + 32, 32).Write(header + 8, 64).Write(header + 104, 4).Write(ciphertext.data(), ciphertext.size()).Finalize(smsg.mac);
+}
+
+//! s becomes n - s, the other s that verifies with the same r
+static void NegateS(uint8_t *s)
+{
+    static const uint8_t order[32] = {
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+        0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41};
+    int borrow = 0;
+    for (int i = 31; i >= 0; --i) {
+        const int d = order[i] - s[i] - borrow;
+        borrow = d < 0 ? 1 : 0;
+        s[i] = static_cast<uint8_t>(d + 256 * borrow);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(smsg_test)
@@ -179,6 +227,54 @@ BOOST_AUTO_TEST_CASE(smsg_test)
             const size_t len_null = c.payload_format_version < 2 ? 1 : 0;
             BOOST_CHECK(msg.vchMessage.size() - len_null == sLongMessage.size()
                 && 0 == memcmp(&msg.vchMessage[0], sLongMessage.data(), sLongMessage.size()));
+        }
+    }
+
+    {
+        CKeyID kFrom = keyOwn[0].GetPubKey().GetID();
+        CKeyID kTo = keyRemote[0].GetPubKey().GetID();
+        CKeyID kFail = keyRemote[1].GetPubKey().GetID();
+        smsg::SendOptions opts;
+        opts.header_signed = true;
+        const auto make = [&](smsg::SecureMessage &smsg) {
+            smsg.m_ttl = 1 * smsg::SMSG_SECONDS_IN_DAY;
+            BOOST_REQUIRE(0 == smsgModule.Encrypt(smsg, kFrom, kTo, sTestMessage, opts));
+        };
+        {
+            smsg::SecureMessage smsg;
+            smsg.m_ttl = 1 * smsg::SMSG_SECONDS_IN_DAY;
+            BOOST_CHECK(smsg::SMSG_UNKNOWN_VERSION == smsgModule.Encrypt(smsg, idNull, kTo, sTestMessage, opts));
+        }
+        {
+            smsg::SecureMessage smsg;
+            smsg::MessageData msg;
+            make(smsg);
+            BOOST_CHECK(smsg.version[0] == 2 && smsg.version[1] == 3);
+            BOOST_CHECK_MESSAGE(0 == (rv = smsgModule.Decrypt(false, kTo, smsg, msg)), "SecureMsgDecrypt " << rv);
+            BOOST_CHECK(msg.vchMessage.size() == sTestMessage.size()
+                && 0 == memcmp(msg.vchMessage.data(), sTestMessage.data(), sTestMessage.size()));
+            BOOST_CHECK(smsg::SMSG_MAC_MISMATCH == smsgModule.Decrypt(false, kFail, smsg, msg));
+            smsg.m_ttl += 1;
+            BOOST_CHECK(smsg::SMSG_MAC_MISMATCH == smsgModule.Decrypt(false, kTo, smsg, msg));
+            smsg.m_ttl -= 1;
+            smsg.version[1] = 1;
+            BOOST_CHECK(smsg::SMSG_MAC_MISMATCH == smsgModule.Decrypt(false, kTo, smsg, msg));
+        }
+        // Plaintext from offset 22: the recovery byte, r, s, the length, then the message
+        const std::vector<std::pair<std::string, std::function<void(std::vector<uint8_t> &)>>> variants{
+            {"recovery byte + 8", [](std::vector<uint8_t> &p) { p[22] += 8; }},
+            {"high s", [](std::vector<uint8_t> &p) { p[22] = 31 + ((p[22] - 31) ^ 1); NegateS(&p[55]); }},
+            {"byte past the length", [](std::vector<uint8_t> &p) { p.push_back(0); }},
+            {"compression flag", [](std::vector<uint8_t> &p) { p[1] = 2; }},
+        };
+        for (const auto &variant : variants) {
+            smsg::SecureMessage smsg;
+            smsg::MessageData msg;
+            make(smsg);
+            Rewrap(smsg, keyRemote[0], [](std::vector<uint8_t> &) {});
+            BOOST_CHECK_MESSAGE(0 == (rv = smsgModule.Decrypt(false, kTo, smsg, msg)), "Rewrapped unchanged " << rv);
+            Rewrap(smsg, keyRemote[0], variant.second);
+            BOOST_CHECK_MESSAGE(0 != smsgModule.Decrypt(false, kTo, smsg, msg), "Accepted: " << variant.first);
         }
     }
 
