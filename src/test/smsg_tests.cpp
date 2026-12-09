@@ -415,4 +415,44 @@ BOOST_AUTO_TEST_CASE(smsg_test_difficulty_vote_returns_home)
     }
 }
 
+BOOST_AUTO_TEST_CASE(smsg_test_difficulty_vote_for_target)
+{
+    for (const std::string &chain : {CBaseChainParams::MAIN, CBaseChainParams::REGTEST}) {
+        const auto chain_params = CreateChainParams(*m_node.args, chain);
+        const Consensus::Params &consensus = chain_params->GetConsensus();
+        const uint32_t floor_vote{consensus.smsg_min_difficulty}, max_delta{consensus.smsg_difficulty_max_delta};
+        auto send_target = [&](uint32_t vote) {
+            arith_uint256 target;
+            target.SetCompact(vote - max_delta);
+            return target;
+        };
+        const arith_uint256 floor_target{send_target(floor_vote)};
+
+        BOOST_CHECK(smsg::GetDifficultyVoteForTarget(consensus, floor_target) == floor_vote);
+        BOOST_CHECK(smsg::GetDifficultyVoteForTarget(consensus, floor_target * 2) == floor_vote);
+
+        // Senders under the vote for a target hash to it or to the nearest harder one, and a staker given the vote settles on it
+        for (const uint32_t work : {2, 100, 1000}) {
+            const arith_uint256 target{floor_target / work};
+            const auto vote = smsg::GetDifficultyVoteForTarget(consensus, target);
+            BOOST_REQUIRE(vote);
+            BOOST_CHECK(send_target(*vote) <= target);
+            BOOST_CHECK(send_target(*vote + 1) > target);
+            uint32_t compact{floor_vote};
+            for (int i = 0; i < 200; ++i) {
+                compact = smsg::GetNextDifficultyVote(consensus, compact, *vote, 0, 0);
+            }
+            BOOST_CHECK_EQUAL(compact, *vote);
+        }
+
+        // The hardest vote whose senders' compact is on the same copy of the scale as the floor's
+        const uint32_t lowest{((floor_vote - max_delta) & 0xff800000) + 1 + max_delta};
+        for (const uint32_t vote : {lowest, lowest + 1, lowest + max_delta, floor_vote - max_delta, floor_vote - 1}) {
+            BOOST_CHECK(smsg::GetDifficultyVoteForTarget(consensus, send_target(vote)) == vote);
+        }
+        BOOST_CHECK(!smsg::GetDifficultyVoteForTarget(consensus, send_target(lowest) - 1));
+        BOOST_CHECK(!smsg::GetDifficultyVoteForTarget(consensus, arith_uint256{1}));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

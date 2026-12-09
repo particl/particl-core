@@ -281,7 +281,8 @@ bool CHDWallet::ProcessStakingSettings(std::string &sError)
                 }
                 arith_uint256 target;
                 target.SetHex(s);
-                m_smsg_difficulty_target = target.GetCompact();
+                // A target harder than any vote on the minimum difficulty's copy of the scale is moved toward as its own compact value
+                m_smsg_difficulty_target = target == 0 ? 0 : smsg::GetDifficultyVoteForTarget(Params().GetConsensus(), target).value_or(target.GetCompact());
             } catch (std::exception &e) {
                 AppendError(sError, "\"smsgdifficultytarget\" not valid.");
             }

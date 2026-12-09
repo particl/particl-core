@@ -4550,6 +4550,22 @@ uint32_t GetNextDifficultyVote(const Consensus::Params &consensus, uint32_t last
     return next_compact;
 }
 
+std::optional<uint32_t> GetDifficultyVoteForTarget(const Consensus::Params &consensus, const arith_uint256 &target)
+{
+    const uint32_t floor_send_compact = consensus.smsg_min_difficulty - consensus.smsg_difficulty_max_delta;
+    arith_uint256 floor_target;
+    floor_target.SetCompact(floor_send_compact);
+    if (target >= floor_target) {
+        return consensus.smsg_min_difficulty;
+    }
+    // Compact values with another exponent or sign bit start the scale over, a target is only reachable in the floor's own form
+    const uint32_t mantissa = (target >> (8 * ((floor_send_compact >> 24) - 3))).GetLow64();
+    if (mantissa == 0) {
+        return std::nullopt;
+    }
+    return ((floor_send_compact & 0xff800000) | mantissa) + consensus.smsg_difficulty_max_delta;
+}
+
 /** Proof of work and checksum
   * May run in a thread, if shutdown detected, return.
   */

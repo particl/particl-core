@@ -41,8 +41,10 @@ class SmsgDifficultyTest(ParticlTestFramework):
         self.import_genesis_coins_b(nodes[1])
 
         assert_equal(CARRY_DIFFICULTY, 0x1eff0010)
-        far_target = '%064x' % (0xffff << 216)
-        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target})
+        # Harder than any vote on the floor's copy of the scale, so the vote moves toward the target's own compact value
+        far_target = '%064x' % (0xffff << 200)
+        ro = nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target})
+        assert_equal(ro['warnings'], ["smsgdifficultytarget is harder than any smsgdifficulty vote on the minimum difficulty's scale."])
         self.stakeBlocks(17)
         for node in nodes:
             assert_equal(self.tip_smsg_difficulty(node), CARRY_DIFFICULTY)
@@ -106,10 +108,19 @@ class SmsgDifficultyTest(ParticlTestFramework):
             for node in nodes:
                 assert_equal(self.tip_smsg_difficulty(node), expected)
 
+        self.log.info('The staker votes for the difficulty under which senders hash to smsgdifficultytarget')
+        ro = nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': '%064x' % (0xffff << 224), 'smsgmaxdifficulty': 0})
+        assert ('warnings' not in ro)
+        self.stakeBlocks(2)
+        for node in nodes:
+            assert_equal(self.tip_smsg_difficulty(node), 0x1f01fffe)
+            # The compact form of 0xffff << 224
+            assert_equal(node.smsggetdifficulty(-1, True), 0x1f00ffff)
+
         # Senders hash to the vote minus 0xffff, here 0x1f000000: a zero target that no nonce meets
         self.log.info('Free messages are refused and smsggetdifficulty errors while the send target is zero')
-        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': '%064x' % (0xffff << 224), 'smsgmaxdifficulty': 0})
-        self.stakeBlocks(4)
+        nodes[0].walletsettings('stakingoptions', {'smsgdifficultytarget': far_target, 'smsgmaxdifficulty': 0})
+        self.stakeBlocks(1)
         for node in nodes:
             assert_equal(self.tip_smsg_difficulty(node), 0x1f00ffff)
         for options in ({}, {'submitmsg': False}):
