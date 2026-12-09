@@ -62,7 +62,10 @@ class WalletParticlWatchOnlyTest(ParticlTestFramework):
         assert (ro['ismine'] == False)
         assert (ro['iswatchonly'] == True)
 
-        nodes[0].sendtoaddress(sxaddr0, 1.0)
+        txid = nodes[0].sendtoaddress(sxaddr0, 1.0)
+        # Locked so node0's later sends leave it for node2 to find once it holds the spend key
+        vout = next(o['n'] for o in nodes[0].getrawtransaction(txid, True)['vout'] if o.get('value') == 1)
+        nodes[0].lockunspent(False, [{'txid': txid, 'vout': vout}])
         self.stakeBlocks(1)
 
         w0 = nodes[0].getwalletinfo()
