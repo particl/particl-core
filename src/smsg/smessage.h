@@ -571,7 +571,8 @@ public:
     node::NodeContext *m_node = nullptr;
 };
 
-double GetDifficulty(uint32_t compact);
+//! The work senders hashing to compact do, as a multiple of the work at the minimum difficulty
+double GetDifficulty(const Consensus::Params &consensus, uint32_t compact);
 
 } // namespace smsg
 
