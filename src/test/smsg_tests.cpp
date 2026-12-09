@@ -343,7 +343,7 @@ BOOST_AUTO_TEST_CASE(smsg_test_difficulty_vote_returns_home)
         // The most blocks any vote from 1 to the floor needs to settle, from a sweep of every vote
         const int max_blocks{chain == ChainType::MAIN ? 8224 : 7987};
         const arith_uint256 far_target{arith_uint256{0xffff} << (chain == ChainType::MAIN ? 200 : 216)};
-        const uint32_t far{far_target.GetCompact()};
+        const uint32_t far_compact{far_target.GetCompact()};
 
         auto vote = [&](uint32_t last, uint32_t target, int adjust, uint32_t max_difficulty) {
             const uint32_t next{smsg::GetNextDifficultyVote(consensus, last, target, adjust, max_difficulty)};
@@ -406,15 +406,15 @@ BOOST_AUTO_TEST_CASE(smsg_test_difficulty_vote_returns_home)
             BOOST_CHECK_MESSAGE(reaches_floor(compact), strprintf("%08x quiet after the flood", start));
 
             compact = start;
-            BOOST_CHECK_MESSAGE(settles_sendable(compact, far, 0), strprintf("%08x target", start));
+            BOOST_CHECK_MESSAGE(settles_sendable(compact, far_compact, 0), strprintf("%08x target", start));
             BOOST_CHECK_MESSAGE(reaches_floor(compact), strprintf("%08x quiet after the target", start));
         }
 
         // From the floor the vote hardens toward the target until the next step would pass the cap
         uint32_t compact{floor_vote};
-        BOOST_CHECK(settles_sendable(compact, far, 0));
+        BOOST_CHECK(settles_sendable(compact, far_compact, 0));
         BOOST_CHECK(compact < floor_vote);
-        BOOST_CHECK(!sendable(vote(compact, far, 0, 0)));
+        BOOST_CHECK(!sendable(vote(compact, far_compact, 0, 0)));
     }
 }
 
