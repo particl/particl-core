@@ -26,6 +26,7 @@
 - smsg: The compression option only applies to payload format 2, format 1 and anonymous messages are compressed when over 128 bytes.
 - smsg: A peer's bucket announcement is recorded while the bucket is locked, and a listing dropped during another peer's lock
   or at the request limit is requested again later.
+  - A listing from the peer that holds the bucket's lock is not kept.
 - smsg: smsgdisable no longer holds the SMSG lock while it stops the SMSG threads, and smsgenable and smsgdisable no longer overlap.
 - smsg: A missing funding record costs the peer 1 SMSG misbehaviour point per message instead of a core misbehaviour point.
 - smsg: A peer is ignored once its SMSG misbehaviour score reaches 100, and the score decays by 100 points over one -smsgbantime.
@@ -36,7 +37,36 @@
 - smsg: Funding a paid message falls back to unconfirmed inputs when confirmed inputs are not enough.
 - smsg: A message or bucket dated in the future costs the peer 1 SMSG misbehaviour point instead of a core misbehaviour point.
 - rpc: smsgimport no longer aborts the node on a message whose payload size does not match its header.
-- rpc: smsgfund and smsgsend return an error instead of aborting the node when the total message fees exceed 32 bits.
+- rpc: smsgfund and smsgsend return an error instead of aborting the node when a message's fee exceeds 32 bits.
+- smsg: Read smsg 2.3 messages, which also sign every header field but the proof of work and authenticate the payload size.
+  - smsgsend sends one with the smsg_version option "2.3", for free messages from an address with a compressed key only.
+- rpc: smsggetdifficulty returns the work a free message needs as a multiple of the work at the minimum difficulty,
+  and an error where the difficulty is out of range.
+- wallet: The smsgdifficultytarget staking option is the target senders of free messages hash to,
+  the smsgdifficulty vote moves toward the one that sets it.
+  - walletsettings warns when the target is harder than any vote on the minimum difficulty's scale reaches.
+- wallet: Added the smsgmaxdifficulty staking option, keeps the smsgdifficulty vote within a multiple of the work
+  at the minimum difficulty.
+  - The default is 127, or no limit when smsgdifficultytarget is set, 0 for no limit.
+- smsg: The staker's difficulty vote stops short of the compact target's sign bit,
+  and a bucket that doesn't exist votes the difficulty easier, as one with few messages.
+- smsg: Added the smsgoptions option maxSendWork, refuses to send a free message needing more than a multiple of the work
+  at the minimum difficulty, 0 for no limit (the default).
+- smsg: Sending refuses an empty message and a zero difficulty target, and hashing a message stops on a shutdown request.
+- smsg: The outbox copy of a message sent to a public key is encrypted to the outbox address instead of the recipient's key.
+- smsg: Decrypting a free compressed message limits its plaintext to the free message size.
+- smsg: Unlocking a wallet scans the messages received while wallets were locked without holding the SMSG lock,
+  finishes an interrupted scan, and keeps the messages for wallets that are still locked.
+- rpc: smsginbox, smsgoutbox and smsgview decrypt without holding the message database lock,
+  and smsginbox only clears the unread flag on messages that still exist.
+- smsg: A failed start disables secure messaging on every failure path.
+- smsg: A record cut short by a crash is truncated when storing or reading bucket files, and reading bounds the stored payload size.
+- smsg: Answers to this node's own smsgShow and smsgWant, and the first smsgWant for a bucket listed to the peer,
+  don't count toward the peer's rate limit, and the rate limit tells the peer it is ignored.
+- smsg: smsgShow lists each bucket once per request, and a peer's listing filter is kept for the bucket's retention instead of one day.
+- smsg: Each bucket lock a peer lets time out costs SMSG misbehaviour points, unless the peer was already ignored.
+  - A peer's asked-message allowance for a bucket ends with its lock, unless the lock ends with its empty bucket.
+- smsg: Ignore deadlines and message timestamps use adjusted time.
 - New checkpoints.
 
 
@@ -79,7 +109,7 @@
 - rpc: Add master path override to extkeyimport master.
 - qt: Disable 'Make Blank Wallet' option in Particl mode.
 - smsg: Add plaintext format version 2 option.
-  - Only affects decrpted messages, the encrypted messages are still compatible with older nodes.
+  - Only affects decrypted messages, the encrypted messages are still compatible with older nodes.
 - smsg: Add RPC methods for remote address management.
 - smsg rpc:
   - Added parameter to smsggetdifficulty to return difficulty in compact target form.
@@ -132,7 +162,7 @@
 23.0.3
 ==============
 
-- qt: Fix crash when retreiving record transaction descriptions.
+- qt: Fix crash when retrieving record transaction descriptions.
 - wallet: Fix walletpassphrasechange after encryptwallet without restarting.
 
 
