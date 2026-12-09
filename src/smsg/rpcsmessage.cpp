@@ -2835,7 +2835,7 @@ static RPCHelpMan smsggetdifficulty()
                     {"as_compact_target", RPCArg::Type::BOOL, RPCArg::Default{false}, "Return difficulty in compact target form."},
                 },
                 RPCResult{
-                    RPCResult::Type::NUM, "difficulty", "smsg difficulty"
+                    RPCResult::Type::NUM, "difficulty", "The work a free message needs, as a multiple of the work at the minimum difficulty"
                 },
                 RPCExamples{
             HelpExampleCli("smsggetdifficulty", "1552688834") +
@@ -2864,11 +2864,12 @@ static RPCHelpMan smsggetdifficulty()
     if (as_compact_target) {
         return (int)target_compact;
     }
-    // GetDifficulty divides by the low 24 bits
-    if ((target_compact & 0x00ffffff) == 0) {
+    arith_uint256 target;
+    target.SetCompact(target_compact);
+    if (target == 0) {
         throw JSONRPCError(RPC_MISC_ERROR, "Difficulty out of range");
     }
-    return smsg::GetDifficulty(target_compact);
+    return smsg::GetDifficulty(Params().GetConsensus(), target_compact);
 },
     };
 }

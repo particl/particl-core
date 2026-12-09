@@ -5689,24 +5689,12 @@ int CSMSG::Decrypt(bool fTestOnly, const CKeyID &address, const SecureMessage &s
     return CSMSG::Decrypt(fTestOnly, address, header_buffer, smsg.pPayload, smsg.nPayload, msg);
 };
 
-double GetDifficulty(uint32_t compact)
+double GetDifficulty(const Consensus::Params &consensus, uint32_t compact)
 {
-    int nShift = (compact >> 24) & 0xff;
-    double dDiff =
-        (double)0x00ffffff / (double)(compact & 0x00ffffff);
-
-    while (nShift < 30)
-    {
-        dDiff *= 256.0;
-        nShift++;
-    }
-    while (nShift > 30)
-    {
-        dDiff /= 256.0;
-        nShift--;
-    }
-
-    return dDiff;
+    arith_uint256 target, floor_target;
+    target.SetCompact(compact);
+    floor_target.SetCompact(consensus.smsg_min_difficulty - consensus.smsg_difficulty_max_delta);
+    return floor_target.getdouble() / target.getdouble();
 }
 
 } // namespace smsg

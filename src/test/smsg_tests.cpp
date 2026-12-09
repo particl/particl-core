@@ -455,4 +455,22 @@ BOOST_AUTO_TEST_CASE(smsg_test_difficulty_vote_for_target)
     }
 }
 
+BOOST_AUTO_TEST_CASE(smsg_test_get_difficulty)
+{
+    for (const std::string &chain : {CBaseChainParams::MAIN, CBaseChainParams::REGTEST}) {
+        const auto chain_params = CreateChainParams(*m_node.args, chain);
+        const Consensus::Params &consensus = chain_params->GetConsensus();
+        const uint32_t max_delta{consensus.smsg_difficulty_max_delta};
+        arith_uint256 floor_target;
+        floor_target.SetCompact(consensus.smsg_min_difficulty - max_delta);
+
+        BOOST_CHECK_EQUAL(smsg::GetDifficulty(consensus, consensus.smsg_min_difficulty - max_delta), 1.0);
+        for (const uint32_t work : {2, 127}) {
+            const auto vote = smsg::GetDifficultyVoteForTarget(consensus, floor_target / work);
+            BOOST_REQUIRE(vote);
+            BOOST_CHECK_CLOSE(smsg::GetDifficulty(consensus, *vote - max_delta), double(work), 0.01);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
