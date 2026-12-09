@@ -176,6 +176,7 @@ class SmsgSyncTest(ParticlTestFramework):
 
     def run_test(self):
         nodes = self.nodes
+        run_start = int(time.time())
 
         self.import_genesis_coins_a(nodes[1])
         address1 = nodes[1].getnewaddress()
@@ -287,8 +288,8 @@ class SmsgSyncTest(ParticlTestFramework):
         self.wait_until(lambda: self.num_stored(nodes[0]) == stored + 2)
 
         self.log.info('An answer that comes after the tick removed its empty bucket is stored')
-        # Two hours back, a bucket node0 holds nothing of
-        nodes[1].setmocktime(int(time.time()) - 2 * BUCKET_LEN)
+        # Two hours before the run's first message, a bucket node0 holds nothing of
+        nodes[1].setmocktime(run_start - 2 * BUCKET_LEN)
         bucket_time, (msg_late,) = self.make_messages(nodes[1], address1, 1)
         nodes[1].setmocktime(0)
         self.restart_node(0, extra_args=self.extra_args[0])
