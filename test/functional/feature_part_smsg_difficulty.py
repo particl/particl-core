@@ -116,6 +116,8 @@ class SmsgDifficultyTest(ParticlTestFramework):
             assert_equal(self.tip_smsg_difficulty(node), 0x1f01fffe)
             # The compact form of 0xffff << 224
             assert_equal(node.smsggetdifficulty(-1, True), 0x1f00ffff)
+            # 0x0f0000 / 0xffff times the work at the floor
+            assert (abs(float(node.smsggetdifficulty()) - 15.0002) < 0.0001)
 
         # Senders hash to the vote minus 0xffff, here 0x1f000000: a zero target that no nonce meets
         self.log.info('Free messages are refused and smsggetdifficulty errors while the send target is zero')
