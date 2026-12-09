@@ -4656,15 +4656,6 @@ int CSMSG::SetHash(SecureMessage *psmsg, uint8_t *pPayload, uint32_t nPayload)
     return SMSG_NO_ERROR;
 };
 
-/** Create a secure message
-  *
-  * Using a similar method to bitmessage.
-  * If bitmessage is secure this should be too.
-  * https://bitmessage.org/wiki/Encryption
-  *
-  * Some differences:
-  * bitmessage uses curve sect283r1 this uses secp256k1
-  */
 //! The recipient's public key in the form a 2.3 message binds it
 static bool CompressedPubKey(const CPubKey &pk, uint8_t *out)
 {
@@ -4714,6 +4705,15 @@ static void BoundMac(const uint8_t *header, const uint8_t *ciphertext, uint32_t 
     ctx.Finalize(mac);
 }
 
+/** Create a secure message
+  *
+  * Using a similar method to bitmessage.
+  * If bitmessage is secure this should be too.
+  * https://bitmessage.org/wiki/Encryption
+  *
+  * Some differences:
+  * bitmessage uses curve sect283r1 this uses secp256k1
+  */
 int CSMSG::Encrypt(SecureMessage &smsg, const CKeyID &addressFrom, const CKeyID &addressTo, const std::string &message, SendOptions opts)
 {
     bool fSendAnonymous = addressFrom.IsNull();
