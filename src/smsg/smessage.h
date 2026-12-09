@@ -22,6 +22,7 @@
 #include <compat/endian.h>
 
 #include <atomic>
+#include <optional>
 #include <boost/signals2/signal.hpp>
 
 class UniValue;
@@ -396,6 +397,8 @@ struct ScanKeys
 bool SendWorkAboveLimit(const Consensus::Params &consensus, uint32_t max_send_work, const arith_uint256 &target);
 //! max_difficulty: multiple of the work at the minimum difficulty senders may need, 0 for no limit
 uint32_t GetNextDifficultyVote(const Consensus::Params &consensus, uint32_t last_compact, uint32_t target_compact, int auto_adjust, uint32_t max_difficulty);
+//! The vote under which senders hash to target or the nearest harder one, none if no vote on the minimum difficulty's copy of the scale is that hard
+std::optional<uint32_t> GetDifficultyVoteForTarget(const Consensus::Params &consensus, const arith_uint256 &target);
 
 class CSMSG
 {
