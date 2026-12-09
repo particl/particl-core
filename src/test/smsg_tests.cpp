@@ -35,6 +35,9 @@ struct SmsgTestingSetup : public TestingSetup {
     SmsgTestingSetup() : TestingSetup(ChainType::MAIN, {}, true, true, true /* fParticlMode */) {
         smsgModule.m_node = &m_node;
     }
+    ~SmsgTestingSetup() {
+        smsgModule.m_node = nullptr;
+    }
 };
 BOOST_FIXTURE_TEST_SUITE(smsg_tests, SmsgTestingSetup)
 
