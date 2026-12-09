@@ -24,6 +24,7 @@
 #include <rpc/rawtransaction_util.h>
 #include <script/sign.h>
 #include <script/descriptor.h>
+#include <smsg/smessage.h>
 #include <util/string.h>
 #include <txdb.h>
 #include <blind.h>
@@ -7330,7 +7331,7 @@ static RPCHelpMan walletsettings()
                 "  \"treasurydonationpercent\"   (int, optional, default=0) Set the percentage of each block reward to donate to the treasury.\n"
                 "  \"rewardaddress\"             (string, optional, default=none) An address which the user portion of the block reward gets sent to.\n"
                 "  \"smsgfeeratetarget\"         (amount, optional, default=0) If non-zero an amount to move the smsgfeerate towards.\n"
-                "  \"smsgdifficultytarget\"      (string, optional, default=0) A 32 byte hex value to move the smsgdifficulty towards.\n"
+                "  \"smsgdifficultytarget\"      (string, optional, default=0) A 32 byte hex target for senders of free messages to hash to, the smsgdifficulty vote moves toward the one that sets it.\n"
                 "  \"smsgmaxdifficulty\"         (int, optional, default=127, or no limit when smsgdifficultytarget is set) Keep the smsgdifficulty vote within this multiple of the work at the minimum difficulty, stepping back toward the minimum difficulty when outside it, 0 for no limit.\n"
                 "}\n"
                 "\"stakelimit\" {\n"
@@ -7552,6 +7553,13 @@ static RPCHelpMan walletsettings()
                 }
             } else
             if (sKey == "smsgdifficultytarget") {
+                const UniValue &value = json["smsgdifficultytarget"];
+                if (value.isStr() && IsHex(value.get_str()) && value.get_str().size() == 64) {
+                    const arith_uint256 target{UintToArith256(uint256S(value.get_str()))};
+                    if (target != 0 && !smsg::GetDifficultyVoteForTarget(Params().GetConsensus(), target)) {
+                        warnings.push_back("smsgdifficultytarget is harder than any smsgdifficulty vote on the minimum difficulty's scale.");
+                    }
+                }
             } else
             if (sKey == "smsgmaxdifficulty") {
                 if (!json["smsgmaxdifficulty"].isNum() || json["smsgmaxdifficulty"].getInt<int64_t>() < 0 ||
